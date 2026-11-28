@@ -33,8 +33,8 @@
  * (see chinaxivHeaders below).
  *
  * Full text: `GET /papers/{id}/text` returns `{ id, title, body_md, word_count }`, the
- * translated body as Markdown (with `<!-- source-page: 001 -->` markers, and tables that
- * have rows of empty cells, which {@link cleanChinarxivText} leaves out), for ChinaXiv and
+ * translated body as Markdown (with `<!-- source-page: 001 -->` markers and table rows of empty
+ * cells, which {@link cleanChinarxivText} leaves out), for ChinaXiv and
  * RussiaRxiv ids alike (`chinaxiv-YYYYMM.NNNNN`, `ru-YYYYMM.NNNNN`; an unprefixed id is a
  * 404). A record without full text gets 200 and an empty `body_md`; an unknown id gets 404.
  * `/stats` counts text for 26,428 of 26,652 ChinaXiv records and all 25,456 RussiaRxiv
@@ -281,22 +281,23 @@ const TABLE_ROW = /^ {0,3}\|/;
 const EMPTY_ROW = /^[\s|]*$/;
 /** The row under a table's header: cells of dashes, with or without alignment colons (`|---|:--:|`). */
 const DELIMITER_ROW = /^ {0,3}\|(?:\s*:?-+:?\s*(?:\||$))+\s*$/;
-/** A fence that opens or closes a code block; nothing inside one is touched. */
-const FENCE = /^ {0,3}(?:```|~~~)/;
+/** A fence that opens or closes a code block, three or more backticks or tildes; nothing inside one is touched. */
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
 /**
  * The body ChinaRxiv returns without what costs characters and says nothing: the `<!-- source-page: NNN -->`
  * line the API puts at the start of each source page, and table rows that hold no text. Nothing else changes.
  *
- * A table's header row, delimiter row and body rows stay together, so that a table which has a header still has
- * the delimiter that makes it a table: an empty body row goes alone; a header row with no text goes with the
- * delimiter under it when body rows with text remain (a delimiter without a header isn't a table either, and
- * chinaxiv-202609.00291 has one on each of the source pages 25 to 29 over which a table goes on); a table of nothing but empty rows goes whole.
- * Where a removed line left blank lines side by side, one remains. Code blocks are left as they are.
+ * A table stays a table: a row with no text goes, except an empty row above a delimiter row, which is a header
+ * (the API gives a table that goes on over source pages an empty header on each: chinaxiv-202609.00291 has one on
+ * every one of the source pages 25 to 29, and dropping it would leave a delimiter without a header), and a table
+ * with no text in any row goes whole. Where a removed line left blank lines side by side, one remains.
+ * Code blocks are left as they are.
  *
  * Measured on 2026-11-28 on 22 texts (21 ChinaXiv, 1 RussiaRxiv), as the API returned them and as fetchText returns
- * them: 1,100,938 characters to 1,094,212. 20 of them had `source-page` lines (222 in all, 25 characters each,
- * and blank lines); only chinaxiv-202609.00291 had empty table rows: 6 empty headers, each over body rows with text.
+ * them: 1,100,938 characters to 1,094,722. 20 of them had `source-page` lines (222 in all, 25 characters
+ * each, and blank lines); only chinaxiv-202609.00291 had rows with no text: 6 empty headers, each over body rows with
+ * text, which stay.
  */
 export function cleanChinarxivText(markdown: string): string {
   const lines = markdown.split("\n");
@@ -309,15 +310,19 @@ export function cleanChinarxivText(markdown: string): string {
     kept.push(line);
   };
 
-  let fenced = false;
+  // The fence that opened the code block we are in. Only a fence of the same character, at least as long and with nothing
+  // after it closes it: a `~~~` line inside a ``` block is code.
+  let fence: string | undefined;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
-    if (FENCE.test(line)) {
-      fenced = !fenced;
+    const marker = FENCE.exec(line)?.[1];
+    if (fence === undefined && marker) {
+      fence = marker;
       keep(line);
       continue;
     }
-    if (fenced) {
+    if (fence !== undefined) {
+      if (marker && marker[0] === fence[0] && marker.length >= fence.length && line.trim() === marker) fence = undefined;
       keep(line);
       continue;
     }
@@ -334,11 +339,8 @@ export function cleanChinarxivText(markdown: string): string {
     while (end + 1 < lines.length && TABLE_ROW.test(lines[end + 1]!)) end += 1;
     const rows = lines.slice(i, end + 1);
     i = end;
-    const hasHeader = rows.length >= 2 && !DELIMITER_ROW.test(rows[0]!) && DELIMITER_ROW.test(rows[1]!);
-    const body = rows.slice(hasHeader ? 2 : 0);
-    const text = body.filter((row) => !EMPTY_ROW.test(row));
-    const headerHasText = hasHeader && !EMPTY_ROW.test(rows[0]!);
-    const out = hasHeader && headerHasText ? [rows[0]!, rows[1]!, ...text] : text;
+    const hasText = rows.some((row) => !EMPTY_ROW.test(row) && !DELIMITER_ROW.test(row));
+    const out = hasText ? rows.filter((row, k) => !EMPTY_ROW.test(row) || DELIMITER_ROW.test(rows[k + 1] ?? "")) : [];
     if (out.length !== rows.length) removed = true;
     for (const row of out) keep(row);
   }

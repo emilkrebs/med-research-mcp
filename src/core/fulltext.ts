@@ -1601,8 +1601,10 @@ export async function defaultJatsToMarkdown(xml: string): Promise<string> {
   const title = doc.querySelector("article-meta article-title");
   if (title) front.push(`# ${squash(inline(title))}`);
   // One heading over all of the article's abstracts: PLOS essays have two, the summary and a one-sentence teaser
-  // (`abstract-type="toc"`), and each used to print its own "## Abstract". A later abstract that has a title
-  // (PLOS Biology's "Author Summary") keeps it, one level below the heading, like a section of a structured abstract.
+  // (`abstract-type="toc"`), and each used to print its own "## Abstract". A later abstract is set off by a heading
+  // one level below, like a section of a structured abstract: its own title (PLOS Genetics' "Author Summary"), or
+  // "Additional abstract" for one without a title. Without it, the teaser of PMC9857512 would read as the last
+  // section ("Meaning") of the Key Points before it.
   const abstracts: string[] = [];
   for (const abstract of doc.querySelectorAll("article-meta abstract")) {
     const content: string[] = [];
@@ -1610,7 +1612,7 @@ export async function defaultJatsToMarkdown(xml: string): Promise<string> {
     if (content.length === 0 && squash(inline(abstract))) content.push(squash(inline(abstract)));
     if (content.length === 0) continue;
     const heading = child(abstract, "title");
-    if (abstracts.length > 0 && heading && squash(inline(heading))) abstracts.push(`### ${squash(inline(heading))}`);
+    if (abstracts.length > 0) abstracts.push(`### ${(heading && squash(inline(heading))) || "Additional abstract"}`);
     abstracts.push(...content);
   }
   if (abstracts.length > 0) front.push("## Abstract", ...abstracts);

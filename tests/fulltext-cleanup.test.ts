@@ -67,7 +67,8 @@ describe("ChinaXiv and RussiaRxiv text", () => {
     "",
     SENTENCES(3),
   ].join("\n");
-  const CLEAN = `# A title\n\n${SENTENCES(1)}\n\n${SENTENCES(2)}\n\n| Dose | 5 g |\n| Placebo | 0 g |\n\n${SENTENCES(3)}`;
+  // The empty row under the body goes; the empty header stays, with its delimiter, so that the table is one.
+  const CLEAN = `# A title\n\n${SENTENCES(1)}\n\n${SENTENCES(2)}\n\n|  |  |\n|---|---|\n| Dose | 5 g |\n| Placebo | 0 g |\n\n${SENTENCES(3)}`;
   const http: AdapterHttp = {
     json: async <T>(url: string): Promise<T> =>
       (url.endsWith("/text")
@@ -176,7 +177,22 @@ describe("JATS text with more than one abstract", () => {
       article(`<abstract id="abstract1"><title>Summary</title><p>${SUMMARY}</p></abstract><abstract id="abstract2" abstract-type="toc"><p>${TEASER}</p></abstract>`),
     );
     expect(md.match(/^## Abstract$/gm)).toHaveLength(1);
-    expect(md.startsWith(`# Why most published research findings are false\n\n## Abstract\n\n${SUMMARY}\n\n${TEASER}\n\n## Introduction`)).toBe(true);
+    // The teaser has no title: it is set off from the summary, as a part of the one Abstract.
+    expect(md.startsWith(`# Why most published research findings are false\n\n## Abstract\n\n${SUMMARY}\n\n### Additional abstract\n\n${TEASER}\n\n## Introduction`)).toBe(true);
+  });
+
+  it("does not let an untitled abstract read as the last section of the one before it", async () => {
+    // The shape of PMC9857512 (JAMA Network Open): Key Points in sections, an untitled teaser, then the abstract.
+    const md = await defaultJatsToMarkdown(
+      article(
+        `<abstract abstract-type="key-points"><title>Key Points</title><sec><title>Question</title><p>${SUMMARY}</p></sec><sec><title>Meaning</title><p>${TEASER}</p></sec></abstract>` +
+          `<abstract abstract-type="teaser"><p>A genetic association study of hepatic toxic effects.</p></abstract>` +
+          `<abstract><title>Abstract</title><sec><title>Importance</title><p>Acute lymphoblastic leukemia is the most common childhood cancer.</p></sec></abstract>`,
+      ),
+    );
+    expect(md).toContain(
+      `## Abstract\n\n### Question\n\n${SUMMARY}\n\n### Meaning\n\n${TEASER}\n\n### Additional abstract\n\nA genetic association study of hepatic toxic effects.\n\n### Abstract\n\n### Importance\n\nAcute lymphoblastic leukemia is the most common childhood cancer.\n\n## Introduction`,
+    );
   });
 
   it("names a later abstract by its title, as a part of the one Abstract", async () => {

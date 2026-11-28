@@ -734,20 +734,40 @@ describe("cleanChinarxivText (what the API's Markdown carries that says nothing)
     expect(cleanChinarxivText(fenced)).toBe(fenced);
   });
 
+  it("closes a code block with the fence that opened it: a ~~~ line inside a ``` block is code", () => {
+    const code = "```\n~~~\n<!-- source-page: 001 -->\n|  |  |\n```";
+    expect(cleanChinarxivText(code)).toBe(code);
+    // A longer fence is closed by one as long, and not by a shorter one; an info string doesn't close.
+    const longer = "````\n```\n<!-- source-page: 001 -->\n```\n|  |  |\n````";
+    expect(cleanChinarxivText(longer)).toBe(longer);
+    const tilde = "~~~\n```\n|  |  |\n~~~ text\n<!-- source-page: 001 -->\n~~~\nAfter.\n\n<!-- source-page: 002 -->\n\nEnd.";
+    expect(cleanChinarxivText(tilde)).toBe("~~~\n```\n|  |  |\n~~~ text\n<!-- source-page: 001 -->\n~~~\nAfter.\n\nEnd.");
+  });
+
   it("takes out rows of empty cells, and nothing in a row that has text", () => {
     const table = ["| Group | n |", "|---|---:|", "|  |  |", "| A | 12 |", "| | |", "|  | 0 |", "| — | — |", "| - | - |", "|   |   |"].join("\n");
     expect(cleanChinarxivText(table)).toBe(["| Group | n |", "|---|---:|", "| A | 12 |", "|  | 0 |", "| — | — |", "| - | - |"].join("\n"));
   });
 
-  it("keeps a table valid: a header and its delimiter stay while the table has text", () => {
+  it("keeps a table valid: an empty header stays above its delimiter, and a table of nothing goes whole", () => {
     const header = "| Study | N | Effect |\n|---|---:|---|\n";
     expect(cleanChinarxivText(`${header}| A | 40 | 0.2 |\n| B | 52 | 0.4 |`)).toBe(`${header}| A | 40 | 0.2 |\n| B | 52 | 0.4 |`);
     // A header that has text is the table's header, though nothing is under it.
     expect(cleanChinarxivText(`${header}|  |  |  |`)).toBe(header.trimEnd());
-    // The delimiter goes only with a header that has no text, since a delimiter alone is not a table.
-    expect(cleanChinarxivText("| | | |\n|---|---|---|\n| A | 40 | 0.2 |\n| B | 52 | 0.4 |")).toBe("| A | 40 | 0.2 |\n| B | 52 | 0.4 |");
+    // An empty header is a header: it stays over body rows with text, and the table is a table (the API gives a table that
+    // continues over source pages one on each), but an empty row below it goes.
+    const headerless = "| | | |\n|---|---|---|\n| A | 40 | 0.2 |\n|  |  |  |\n| B | 52 | 0.4 |";
+    expect(cleanChinarxivText(headerless)).toBe("| | | |\n|---|---|---|\n| A | 40 | 0.2 |\n| B | 52 | 0.4 |");
     // A table of nothing goes whole, with the blank lines it leaves.
     expect(cleanChinarxivText("Before.\n\n|  |  |\n|---|---|\n|  |  |\n\nAfter.")).toBe("Before.\n\nAfter.");
+  });
+
+  it("leaves no delimiter without its header when tables follow each other", () => {
+    const two = "| a | b |\n|---|---|\n| 1 | 2 |\n|  |  |\n|---|---|\n| 3 | 4 |\n|  |  |";
+    expect(cleanChinarxivText(two)).toBe("| a | b |\n|---|---|\n| 1 | 2 |\n|  |  |\n|---|---|\n| 3 | 4 |");
+    // An empty row stays only as a header: the one above it goes.
+    const afterEmpty = "|  |  |\n|---|---|\n|  |  |\n|  |  |\n|---|---|\n| 5 | 6 |";
+    expect(cleanChinarxivText(afterEmpty)).toBe("|  |  |\n|---|---|\n|  |  |\n|---|---|\n| 5 | 6 |");
   });
 
   it("leaves a delimiter row that has no header above it, and table rows that have no header", () => {
@@ -770,6 +790,8 @@ describe("cleanChinarxivText (what the API's Markdown carries that says nothing)
       "<!-- source-page: 026 -->",
       "",
       "",
+      "|  |  |  |  |  |  |  |  |  |  |  |  |  |",
+      "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
       "| He Jiangfeng, 2023 | Exp.1 | 56 | 100 | C | EM | MT | NG | PB | EM | L | MS | 0.63 |",
     ].join("\n");
     const russiarxiv = [
@@ -784,11 +806,16 @@ describe("cleanChinarxivText (what the API's Markdown carries that says nothing)
       "| XIII | C$_{19}$H$_{30}$O$_2$F$_2$ | — | 147—150 (0,12) | 0,9566* |",
     ].join("\n");
     const cn = await new ChinaRXivAdapter(fakeHttp({ id: "chinaxiv-202609.00291", body_md: chinaxiv }).http).fetchText("chinaxiv-202609.00291");
+    // The empty rows under the body go; each page's table keeps its empty header and delimiter, so that it is a table.
     expect(cn).toBe(
       [
+        "|  |  |  |  |  |  |  |  |  |  |  |  |  |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
         "|  | Exp.1 | 60 | 46.67 | C | EM | DT | VG | PB | EM | L | ES | 0.29 |",
         "| Prot et al., 2014 | Exp.2 | 3034 | 73.00 | C | SM | NA | VG | PE | SM | NA | MS | 0.10 |",
         "",
+        "|  |  |  |  |  |  |  |  |  |  |  |  |  |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
         "| He Jiangfeng, 2023 | Exp.1 | 56 | 100 | C | EM | MT | NG | PB | EM | L | MS | 0.63 |",
       ].join("\n"),
     );
