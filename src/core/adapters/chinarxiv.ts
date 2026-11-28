@@ -83,8 +83,9 @@
  * `publication`. The titles are not the keys with capitals: "Izvestiya Tomskogo Politekhnicheskogo Instituta" is keyed
  * `izvestiya_tomskogo_politekhnicheskogo`, "Differentsial'nye Uravneniya" `differentsialnye_uravneniya`. So a search that
  * returns a record with a key and no title reads `/publications` (see {@link ChinaRxivApiAdapter.publicationTitles}),
- * and the record's `journal` is the title, as `literature_fetch` returns it. Where the list can't be read or lacks the
- * key, {@link readableJournal} writes the key as words.
+ * and the record's `journal` is the title, as `literature_fetch` returns it. The search waits for the list at most 3 s,
+ * with no retry. Where the list can't be had in that time or lacks the key, {@link readableJournal} writes the key as
+ * words, and the record is not written to the cache, so that a transient failure isn't kept for the cache's 7 days.
  */
 
 import { LRUCache } from "lru-cache";
@@ -93,6 +94,7 @@ import { RestAdapter } from "./base.js";
 import { cleanAuthors, cleanDoi, first, isoDateBound, pageWindow, withoutPubMedTags } from "./util.js";
 import type { Cache } from "../cache.js";
 import { errors, isMedResearchError } from "../errors.js";
+import { withDeadline } from "../request.js";
 import type { Article, SearchInput } from "../types.js";
 import { envSetting } from "../version.js";
 
@@ -106,6 +108,13 @@ const FULL_CAP = 1000;
 const TITLES_TTL_MS = 60 * 60 * 1000;
 /** How long after a failed or empty request the titles are not asked for again. */
 const TITLES_RETRY_MS = 60 * 1000;
+/**
+ * The longest a search waits for the titles, which only improve a name it can write without them. The request's own
+ * deadline (a little over the shortest attempt the HTTP seam sends, so it makes one attempt and no retry) ends it; the
+ * wait is the same bound for an `AdapterHttp` that ignores deadlines.
+ */
+const TITLES_REQUEST_MS = 2_500;
+const TITLES_WAIT_MS = 3_000;
 
 /** What earlier requests of one query learned: the cursor of each page by index, and the total. */
 interface QueryPaging {
@@ -173,13 +182,27 @@ export function readableJournal(key: string): string {
     .join(" ");
 }
 
-/** The journal a record names: its own title, else the title the journal list gives its key, else the key as words. */
-function journalOf(r: Record_, titles: ReadonlyMap<string, string>): string | undefined {
+/**
+ * The journal a record names: its own title, else the title the journal list gives its key, else the key as words, which is
+ * a stand-in for the title (`standIn`), not the database's own name for it.
+ */
+function journalOf(r: Record_, titles: ReadonlyMap<string, string>): { name: string; standIn: boolean } | undefined {
   const title = first(r.publication_title);
-  if (title) return title;
+  if (title) return { name: title, standIn: false };
   const key = first(r.publication);
-  return key ? (titles.get(key) ?? readableJournal(key)) : undefined;
+  if (!key) return undefined;
+  const listed = titles.get(key);
+  if (listed) return { name: listed, standIn: false };
+  const words = readableJournal(key);
+  return { name: words, standIn: words !== key };
 }
+
+/**
+ * The records whose `journal` is the key written as words, because the title wasn't to be had when they were read (the
+ * list couldn't be fetched in time, or lacks the key). They are kept out of the shared cache, which holds a record for
+ * 7 days (see {@link ChinaRxivApiAdapter.cacheable}): the next read asks for the title again.
+ */
+const STAND_IN_JOURNAL = new WeakSet<Article>();
 
 /** Whether a record names its journal by the key alone, so that the title has to be looked up. */
 function lacksJournalTitle(r: Record_): boolean {
@@ -201,17 +224,19 @@ function toArticle(r: Record_, complete: boolean, titles: ReadonlyMap<string, st
   // zh, en, ru, de, or "mixed" (Chinese with some English); none on legacy rows.
   const sourceLanguage = first(r.source_language);
 
+  const journal = journalOf(r, titles);
   const article: Article = {
     id,
     title: (first(r.title) ?? "").replace(/\.$/, ""),
     authors: cleanAuthors(r.authors),
-    journal: journalOf(r, titles) ?? (corpus === "chinaxiv" ? "ChinaXiv" : ""),
+    journal: journal?.name ?? (corpus === "chinaxiv" ? "ChinaXiv" : ""),
     pubDate: first(r.date) ?? "",
     publicationTypes: [],
     database: corpus,
     url: `${ITEM_PAGE[corpus]}${encodeURIComponent(id)}`,
     language: sourceLanguage && sourceLanguage !== "mixed" ? sourceLanguage : CORPUS_LANGUAGE[corpus],
   };
+  if (journal?.standIn) STAND_IN_JOURNAL.add(article);
   const original = first(r.source_url);
   if (original) article.originalUrl = original;
   // Conservative: anything not detected as English counts as translated, "mixed" and legacy rows included.
@@ -323,29 +348,47 @@ export abstract class ChinaRxivApiAdapter extends RestAdapter {
 
   /**
    * Journal key to title, from `/publications`: one request, kept for an hour (TITLES_TTL_MS) and shared by searches that
-   * run together. It never throws: a request that fails (a rate limit included) leaves the list empty for a minute, and
-   * the records then get the key written as words (see {@link readableJournal}).
+   * run together. It never throws and never keeps a search waiting longer than TITLES_WAIT_MS: a request that fails, a
+   * rate limit or a time-out included, leaves the list empty for a minute (TITLES_RETRY_MS), and the records then get the
+   * key written as words (see {@link readableJournal}), and are not cached (see {@link cacheable}).
    */
   protected publicationTitles(): Promise<ReadonlyMap<string, string>> {
     if (this.titles && this.titles.until > Date.now()) return Promise.resolve(this.titles.map);
-    this.titlesLoading ??= (async () => {
-      try {
-        const data = await this.http.json<{ publications?: { key?: unknown; title?: unknown }[] }>(PUBLICATIONS);
-        const map = new Map<string, string>();
-        for (const p of data?.publications ?? []) {
-          const key = first(p?.key);
-          const title = first(p?.title);
-          if (key && title) map.set(key, title);
-        }
-        this.titles = { map, until: Date.now() + (map.size > 0 ? TITLES_TTL_MS : TITLES_RETRY_MS) };
-      } catch {
-        this.titles = { map: NO_TITLES, until: Date.now() + TITLES_RETRY_MS };
-      } finally {
-        this.titlesLoading = undefined;
-      }
-      return this.titles.map;
-    })();
+    if (!this.titlesLoading) {
+      const loading = this.loadTitles();
+      this.titlesLoading = loading;
+      // After the assignment, whatever the loader did first: a loader that settles without waiting (an `AdapterHttp` that
+      // throws at once) must not clear the slot before it is set, or the list would never be asked for again.
+      void loading.finally(() => {
+        if (this.titlesLoading === loading) this.titlesLoading = undefined;
+      });
+    }
     return this.titlesLoading;
+  }
+
+  private async loadTitles(): Promise<ReadonlyMap<string, string>> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const data = await Promise.race([
+        // An async function, so that a seam that throws instead of rejecting is caught here too.
+        withDeadline(TITLES_REQUEST_MS, async () => this.http.json<{ publications?: { key?: unknown; title?: unknown }[] }>(PUBLICATIONS)),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error("the journal list took too long")), TITLES_WAIT_MS);
+        }),
+      ]);
+      const map = new Map<string, string>();
+      for (const p of data?.publications ?? []) {
+        const key = first(p?.key);
+        const title = first(p?.title);
+        if (key && title) map.set(key, title);
+      }
+      this.titles = { map, until: Date.now() + (map.size > 0 ? TITLES_TTL_MS : TITLES_RETRY_MS) };
+    } catch {
+      this.titles = { map: NO_TITLES, until: Date.now() + TITLES_RETRY_MS };
+    } finally {
+      clearTimeout(timer);
+    }
+    return this.titles.map;
   }
 
   /** The journal titles when one of the records names its journal by the key alone; otherwise none, and no request. */
@@ -359,6 +402,11 @@ export abstract class ChinaRxivApiAdapter extends RestAdapter {
    */
   private readonly full = new Map<string, Article>();
 
+  /** A record whose journal is the key written as words is not cached or memoized: see {@link STAND_IN_JOURNAL}. */
+  protected override cacheable(article: Article): boolean {
+    return !STAND_IN_JOURNAL.has(article);
+  }
+
   async fetchFull(ids: string[], cache: Cache): Promise<Article[]> {
     const out: Article[] = [];
     for (const id of ids) {
@@ -370,10 +418,10 @@ export abstract class ChinaRxivApiAdapter extends RestAdapter {
         } catch {
           article = undefined;
         }
-        if (article) cache.setSummary(key, article);
+        if (article && this.cacheable(article)) cache.setSummary(key, article);
       }
       if (article) {
-        if (!this.full.has(id)) {
+        if (!this.full.has(id) && this.cacheable(article)) {
           if (this.full.size >= FULL_CAP) this.full.clear();
           this.full.set(id, article);
         }

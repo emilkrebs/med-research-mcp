@@ -430,6 +430,10 @@ function narrows(precise: number, vague: number): boolean {
  * ended with a period, and no name before the last did. Exactly that one is removed, so that the last author reads
  * as the others and as PubMed's copy ("Seckman CC", not "Seckman CC."). Only that one: the single CBA record whose
  * string ends in two ("Yuan Jin-hong..") keeps the second.
+ *
+ * The two copies still differ where the string leaves out a suffix that PubMed keeps: "de Azevedo WF Jr" (PMID 31452104)
+ * and "Frenck RW Jr" (PMID 33301246) read "de Azevedo WF" and "Frenck RW" here (2026-11-28). The record's `authorList`, which
+ * this does not read, has the suffix ("Jack L Jr" against the string's "Jack L", MED:43056183).
  */
 export function splitAuthors(value: unknown): string[] {
   const s = first(value);

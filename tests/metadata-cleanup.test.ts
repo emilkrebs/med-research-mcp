@@ -281,15 +281,20 @@ describe("the journal of a RussiaRxiv record", () => {
     ...extra,
   });
 
-  /** Answers `/publications` with `listing` (or fails with it, when it is an Error) and anything else with `papers`. */
+  /**
+   * Answers `/publications` with `listing` and anything else with `papers`. A listing that is an Error fails the request, and
+   * one that is a function is called for the answer each time (it may throw at once, or return a promise that never settles).
+   */
   function routedHttp(papers: unknown, listing: unknown = PUBLICATIONS): { http: AdapterHttp; urls: string[] } {
     const urls: string[] = [];
     const http: AdapterHttp = {
-      json: async <T>(url: string): Promise<T> => {
+      // Not an async function, so that a listing that throws throws at once, as a seam that doesn't return a promise can.
+      json: <T>(url: string): Promise<T> => {
         urls.push(url);
-        const answer = url.endsWith("/api/v1/publications") ? listing : papers;
-        if (answer instanceof Error) throw answer;
-        return answer as T;
+        const isListing = url.endsWith("/api/v1/publications");
+        const answer = isListing && typeof listing === "function" ? (listing as () => unknown)() : isListing ? listing : papers;
+        if (answer instanceof Error) return Promise.reject(answer);
+        return Promise.resolve(answer as T);
       },
       text: async () => "",
     };
@@ -384,6 +389,97 @@ describe("the journal of a RussiaRxiv record", () => {
       const adapter = new SovietRxivAdapter(http);
       await adapter.search({ query: "x" });
       expect((await adapter.fetch(["ru-9"], new LRUBackend()))[0]!.journal).toBe("Zhurnal Novyi");
+    }
+  });
+
+  it("waits at most 3 s for a list that never answers, and writes the key as words", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      const { http, urls } = routedHttp({ total: 1, data: [summary("ru-196901.47859", "doklady_akademii_nauk_sssr")] }, () => new Promise(() => {}));
+      const adapter = new SovietRxivAdapter(http);
+      let done = false;
+      const search = adapter.search({ query: "disease" }).then((r) => ((done = true), r));
+      await vi.advanceTimersByTimeAsync(2_900);
+      expect(done).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(done).toBe(true);
+      const { ids } = await search;
+      expect(ids).toEqual(["ru-196901.47859"]);
+      expect((await adapter.fetch(ids, new LRUBackend()))[0]!.journal).toBe("Doklady Akademii Nauk Sssr");
+      // The search that waited doesn't wait again for a minute: it would hang for 3 s at every search of a client whose list is down.
+      await adapter.search({ query: "other" });
+      expect(listings(urls)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks the real HTTP seam once, with no retry, and gives up on it within 3 s", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", (url: string, init: RequestInit) => {
+      requests.push(url);
+      if (!url.endsWith("/api/v1/publications")) {
+        return Promise.resolve(new Response(JSON.stringify({ total: 1, data: [summary("ru-196901.47859", "doklady_akademii_nauk_sssr")] }), { status: 200 }));
+      }
+      // The list hangs until the request's own timeout aborts it.
+      return new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new Error("aborted"))));
+    });
+    try {
+      const adapter = new SovietRxivAdapter();
+      let done = false;
+      const search = adapter.search({ query: "disease" }).then((r) => ((done = true), r));
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(done).toBe(true);
+      expect((await search).ids).toEqual(["ru-196901.47859"]);
+      // Nothing is left to retry after a minute either: the one request was the only one.
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(requests.filter((u) => u.endsWith("/api/v1/publications"))).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a record whose journal is only the key written as words out of the cache, and caches it once the title is known", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      let listing: unknown = new Error("HTTP 503");
+      const { http } = routedHttp({ total: 1, data: [summary("ru-196901.47859", "doklady_akademii_nauk_sssr")] }, () => listing);
+      const adapter = new SovietRxivAdapter(http);
+      const cache = new LRUBackend();
+      const first = await adapter.search({ query: "disease" });
+      expect((await adapter.fetch(first.ids, cache))[0]!.journal).toBe("Doklady Akademii Nauk Sssr");
+      expect(cache.getSummary("russiarxiv:ru-196901.47859")).toBeNull();
+
+      // The list answers a minute later: the next search reads the title, and the record is cached with it.
+      listing = PUBLICATIONS;
+      vi.setSystemTime(Date.now() + 61 * 1000);
+      const later = await adapter.search({ query: "disease again" });
+      expect((await adapter.fetch(later.ids, cache))[0]!.journal).toBe("Doklady Akademii Nauk SSSR");
+      expect(cache.getSummary("russiarxiv:ru-196901.47859")?.journal).toBe("Doklady Akademii Nauk SSSR");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks for the list again after a seam that throws at once instead of rejecting", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      let listing: unknown = () => {
+        throw new Error("thrown at once");
+      };
+      const { http, urls } = routedHttp({ total: 1, data: [summary("ru-1", "gigiena_i_sanitariya")] }, () => (typeof listing === "function" ? (listing as () => unknown)() : listing));
+      const adapter = new SovietRxivAdapter(http);
+      await adapter.search({ query: "a" });
+      expect((await adapter.fetch(["ru-1"], new LRUBackend()))[0]!.journal).toBe("Gigiena I Sanitariya");
+      listing = PUBLICATIONS;
+      vi.setSystemTime(Date.now() + 61 * 1000);
+      await adapter.search({ query: "b" });
+      expect(listings(urls)).toHaveLength(2);
+      expect((await adapter.fetch(["ru-1"], new LRUBackend()))[0]!.journal).toBe("Gigiena i Sanitariya");
+    } finally {
+      vi.useRealTimers();
     }
   });
 
