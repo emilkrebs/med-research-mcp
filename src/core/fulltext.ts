@@ -359,9 +359,10 @@ export async function fetchFulltext(
    * abstract, and those of the DOI too while no record of the id confirms it. That holds whatever the id is: a PMID
    * whose record is missing or has no DOI, a PMCID, an id of no record at all.
    *
-   * Two things are said where the DOI's records are in play. When only they are flagged on the fallback, whose abstract
-   * is the id's, and the id names an article of its own, which may be another than the DOI's, the warning says that it
-   * is the DOI's paper that is flagged (a text of the DOI is that paper's, and needs no saying). And when the DOI's record was not read (it came late, or the request failed: Europe PMC's answer that it has
+   * Two things are said where the DOI's records are in play. On the fallback, whose abstract is the id's, when the id
+   * names an article of its own, which may be another than the DOI's, a flag that only the DOI's record has is said to be
+   * the DOI's paper's, naming the flag when the id's record has others (a text of the DOI is that paper's, and needs no
+   * saying). And when the DOI's record was not read (it came late, or the request failed; Europe PMC's answer that it has
    * none is an answer), the warning says that the paper's standing wasn't checked, as for a PMID's text served without
    * its record. Not for the later parts of a text, which ask for no record.
    */
@@ -372,10 +373,18 @@ export async function fetchFulltext(
     const doiSpeaks = doiRoute || (source === undefined && doiUnconfirmed);
     const ofId = doiRoute && doiUnconfirmed ? [] : own;
     const flagged = standingNote([...ofId, ...(doiSpeaks ? ofDoi : []), ...more]);
-    // Flags that only the DOI's record has, while the id names an article that no record has shown to be the DOI's.
+    // Flags that only the DOI's record has, while the id names an article that no record has shown to be the DOI's. A flag the
+    // id's own record has too is not the DOI's alone (the two may be one paper, or two), so only the others are named.
+    const nameable = source === undefined && doiUnconfirmed && recordId !== undefined;
+    const idFlags = nameable ? standingFlags([...ofId, ...more]) : [];
+    const doiOnly = nameable ? standingFlags(ofDoi).filter((flag) => !idFlags.includes(flag)) : [];
     const named =
-      flagged !== undefined && source === undefined && doiUnconfirmed && recordId !== undefined && standingNote([...ofId, ...more]) === undefined
-        ? `${flagged} It is the paper of doi ${doi} that is flagged; no record of ${id} confirms that DOI.`
+      flagged !== undefined && doiOnly.length > 0
+        ? `${flagged} ${
+            idFlags.length === 0
+              ? `It is the paper of doi ${doi} that is flagged;`
+              : `The ${doiOnly.map((flag) => STANDING_LABELS[flag]).join(" and ")} flag${doiOnly.length > 1 ? "s belong" : " belongs"} to the paper of doi ${doi};`
+          } no record of ${id} confirms that DOI.`
         : flagged;
     const unchecked =
       doiSpeaks && doiUnconfirmed && offset === 0 && ofDoi.length === 0 && !doiAnswered
@@ -949,6 +958,19 @@ function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined> {
 function joinNotes(...notes: (string | undefined)[]): string | undefined {
   const present = notes.filter((n): n is string => Boolean(n));
   return present.length > 0 ? present.join(" ") : undefined;
+}
+
+/** The flags that open the warning, in the order it names them, as the warning writes them. */
+const STANDING_LABELS: Partial<Record<RecordFlag, string>> = {
+  retracted: "RETRACTED",
+  notice: "NOTICE",
+  "expression-of-concern": "EXPRESSION OF CONCERN",
+};
+
+/** Which of the flags the warning opens with (see {@link standingNote}) the records carry, in that order. */
+function standingFlags(records: readonly (Article | null | undefined)[]): RecordFlag[] {
+  const flags = records.filter((r): r is Article => Boolean(r)).flatMap((record) => classifyDesign(record).flags);
+  return (Object.keys(STANDING_LABELS) as RecordFlag[]).filter((flag) => flags.includes(flag));
 }
 
 /** The notice kinds a notice record's publication types name, with the grader's NOTICE types (grader.ts). */

@@ -116,7 +116,7 @@ describe("the DOI's record speaks on the abstract fallback, whatever the id", ()
     const out = await fetchFulltext({ id: NO_ID, doi: DOI }, cache, client, deps(second.adapter));
     expect(esummary).toHaveBeenCalledWith([NO_ID]);
     expect(out).toMatchObject({ source: "none", doi: DOI });
-    expect(out.warning!.startsWith(`${RETRACTED_START} Linked notice: europepmc ${DOI_NOTICE} (literature_fetch).`)).toBe(true);
+    expect(out.warning!.startsWith(`${RETRACTED_START} Linked notice: pubmed ${DOI_NOTICE} (literature_fetch).`)).toBe(true);
     expect(out.warning).toContain("No full text found, and no abstract is available.");
     // The id names an article of its own, which may be another than the DOI's: it is the DOI's paper that is flagged.
     expect(out.warning).toContain(`It is the paper of doi ${DOI} that is flagged; no record of ${NO_ID} confirms that DOI.`);
@@ -129,7 +129,7 @@ describe("the DOI's record speaks on the abstract fallback, whatever the id", ()
     const { fetchByDoi, adapter } = europePmc([retractedByDoi]);
     const out = await fetchFulltext({ id: NO_ID, doi: DOI }, new LRUBackend(), client, deps(adapter));
     expect(out.source).toBe("none");
-    expect(out.warning!.startsWith(`${RETRACTED_START} Linked notice: europepmc ${DOI_NOTICE} (literature_fetch).`)).toBe(true);
+    expect(out.warning!.startsWith(`${RETRACTED_START} Linked notice: pubmed ${DOI_NOTICE} (literature_fetch).`)).toBe(true);
     expect(fetchByDoi).toHaveBeenCalledWith(DOI);
   });
 
@@ -150,7 +150,7 @@ describe("the DOI's record speaks on the abstract fallback, whatever the id", ()
     const out = await fetchFulltext({ id: PMID, doi: DOI }, new LRUBackend(), pubmed([own]).client, deps(europePmc([retractedByDoi]).adapter));
     expect(out).toMatchObject({ source: "none", fulltext: "The record's abstract." });
     expect(out.warning!.startsWith(RETRACTED_START)).toBe(true);
-    expect(out.warning).toContain(`europepmc ${DOI_NOTICE}`);
+    expect(out.warning).toContain(`pubmed ${DOI_NOTICE}`);
     expect(out.warning).toContain("pubmed 11111111");
     // The id's record is flagged too, so the flags aren't the DOI's alone: nothing is said of whose paper.
     expect(out.warning).not.toContain("that is flagged");
@@ -336,7 +336,7 @@ describe("the DOI's record that couldn't be read is said not to have been, and t
     expect(out).toMatchObject({ source: "none", fulltext: "The PMID's abstract." });
     expect(
       out.warning!.startsWith(
-        `${RETRACTED_START} Linked notice: europepmc ${DOI_NOTICE} (literature_fetch). It is the paper of doi ${DOI} that is flagged; no record of 22428439 confirms that DOI.`,
+        `${RETRACTED_START} Linked notice: pubmed ${DOI_NOTICE} (literature_fetch). It is the paper of doi ${DOI} that is flagged; no record of 22428439 confirms that DOI.`,
       ),
     ).toBe(true);
 
@@ -344,9 +344,40 @@ describe("the DOI's record that couldn't be read is said not to have been, and t
     const noPmcid = { ...record, pmcid: undefined };
     const text = await fetchFulltext({ id: "22428439", doi: DOI }, new LRUBackend(), pubmed([noPmcid]).client, copy(europePmc([retractedByDoi]).adapter));
     expect(text).toMatchObject({ source: "unpaywall", doi: DOI });
-    expect(text.warning).toBe(`${RETRACTED_START} Linked notice: europepmc ${DOI_NOTICE} (literature_fetch).`);
+    expect(text.warning).toBe(`${RETRACTED_START} Linked notice: pubmed ${DOI_NOTICE} (literature_fetch).`);
     const junk = await fetchFulltext({ id: "weird-id-xyz", doi: DOI }, new LRUBackend(), pubmed([]).client, deps(europePmc([retractedByDoi]).adapter));
     expect(junk.warning).not.toContain("that is flagged");
+  });
+
+  it("names the flags that only the DOI's record has when the id's record has others", async () => {
+    const run = async (own: Article, byDoi: Article) =>
+      (await fetchFulltext({ id: PMID, doi: DOI }, new LRUBackend(), pubmed([own]).client, deps(europePmc([byDoi]).adapter))).warning!;
+    const concern: Article = plain(PMID, { corrections: [{ type: "ExpressionOfConcernIn", id: "22222222" }] });
+
+    // An expression of concern on the id and a retraction on the DOI: the retraction is the DOI's paper's, and is said to be.
+    const mixed = await run(concern, retractedByDoi);
+    expect(mixed.startsWith(RETRACTED_START)).toBe(true);
+    expect(mixed).toContain("EXPRESSION OF CONCERN: one is linked to this record");
+    expect(mixed).toContain(`The RETRACTED flag belongs to the paper of doi ${DOI}; no record of ${PMID} confirms that DOI.`);
+    expect(mixed).not.toContain("It is the paper of doi");
+
+    // The DOI's record has the id's flag too and another: only the other is named.
+    const both = await run(concern, { ...retractedByDoi, corrections: [...retractedByDoi.corrections!, { type: "ExpressionOfConcernIn", id: "33333333" }] });
+    expect(both).toContain("pubmed 22222222, pubmed 33333333");
+    expect(both).toContain(`The RETRACTED flag belongs to the paper of doi ${DOI}; no record of ${PMID} confirms that DOI.`);
+
+    // The id's record retracted, the DOI's retracted with an expression of concern: the concern is the DOI's.
+    const retracted: Article = plain(PMID, { publicationTypes: ["Journal Article", "Retracted Publication"], corrections: [{ type: "RetractionIn", id: "11111111" }] });
+    const other = await run(retracted, { ...retractedByDoi, corrections: [...retractedByDoi.corrections!, { type: "ExpressionOfConcernIn", id: "33333333" }] });
+    expect(other).toContain(`The EXPRESSION OF CONCERN flag belongs to the paper of doi ${DOI}; no record of ${PMID} confirms that DOI.`);
+    expect(other).not.toContain("RETRACTED flag belongs");
+
+    // Two flags that only the DOI's record has, beside a notice on the id: both named. The same flags on both sides: none.
+    const notice: Article = plain(PMID, { publicationTypes: ["Retraction of Publication"] });
+    const plural = await run(notice, { ...retractedByDoi, corrections: [...retractedByDoi.corrections!, { type: "ExpressionOfConcernIn", id: "33333333" }] });
+    expect(plural).toContain(`The RETRACTED and EXPRESSION OF CONCERN flags belong to the paper of doi ${DOI}; no record of ${PMID} confirms that DOI.`);
+    const same = await run(retracted, retractedByDoi);
+    expect(same).not.toMatch(/belongs?|that is flagged/);
   });
 });
 
