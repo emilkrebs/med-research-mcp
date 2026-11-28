@@ -45,8 +45,17 @@ export interface DatabaseAdapter {
    * True when the database matches a query against English text only (a machine translation), so a query in Chinese,
    * Japanese, Korean or a Cyrillic script finds nothing there: `searchLiterature` warns about such a query and does
    * not probe it word by word, which would blame the number of words. Absent, the database reads any language.
+   * This is about the query's own language; the `language` parameter is {@link DatabaseAdapter.languages}.
    */
   englishOnly?: boolean;
+  /**
+   * The ISO 639-1 codes of a search's `language` that this database acts on, because its records are split by language
+   * (ChinaXiv's "ru" selects the Russian collection; every RussiaRxiv record is Russian). Any other code is not applied
+   * here, and the search says so in a warning. Absent: the database ignores `language`. This is the language of the
+   * records asked for, not of the query: ChinaXiv and RussiaRxiv act on "ru" and are still searched in English
+   * ({@link DatabaseAdapter.englishOnly}).
+   */
+  languages?: readonly string[];
   /**
    * Execute a search and return the ids of the page asked for (`page`, `maxResults`) + total count,
    * and a warning when the database's own query rules likely explain an empty result. `more` is
