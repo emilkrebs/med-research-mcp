@@ -48,6 +48,14 @@ export abstract class RestAdapter implements DatabaseAdapter {
     for (const article of articles) this.memo.set(article.id, article);
   }
 
+  /**
+   * Whether a record may be written to the shared cache, where it stays for days. A record that holds a stand-in for a
+   * value the database could not be asked for at the time (see chinarxiv.ts) is not: the next read asks again.
+   */
+  protected cacheable(_article: Article): boolean {
+    return true;
+  }
+
   /** Memo or cache hit for an id, without touching the network. */
   protected cached(id: string, cache: Cache): Article | undefined {
     return this.memo.get(id) ?? cache.getSummary(this.cacheKey(id)) ?? undefined;
@@ -60,7 +68,7 @@ export abstract class RestAdapter implements DatabaseAdapter {
    */
   async find(id: string, cache: Cache): Promise<Article | null> {
     const article = this.cached(id, cache) ?? (await this.fetchOne(id));
-    if (article) cache.setSummary(this.cacheKey(id), article);
+    if (article && this.cacheable(article)) cache.setSummary(this.cacheKey(id), article);
     return article ?? null;
   }
 
@@ -76,7 +84,7 @@ export abstract class RestAdapter implements DatabaseAdapter {
         }
       }
       if (article) {
-        cache.setSummary(this.cacheKey(id), article);
+        if (this.cacheable(article)) cache.setSummary(this.cacheKey(id), article);
         out.push(article);
       }
     }
