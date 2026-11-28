@@ -22,7 +22,7 @@ export type EmptyReason = "every-word";
 export interface AdapterSearchResult {
   count: number;
   ids: string[];
-  /** Set when the database's own query rules likely explain an empty result. */
+  /** Set when the database's own query rules likely explain an empty result, or when paging stops short of `count`. */
   warning?: string;
   /** The cause behind `warning`, for databases to be grouped by; absent for a warning that is the database's alone. */
   emptyReason?: EmptyReason;
@@ -41,6 +41,12 @@ export interface DatabaseAdapter {
    * them. Absent means they can carry them.
    */
   designMetadata?: boolean;
+  /**
+   * True when the database matches a query against English text only (a machine translation), so a query in Chinese,
+   * Japanese, Korean or a Cyrillic script finds nothing there: `searchLiterature` warns about such a query and does
+   * not probe it word by word, which would blame the number of words. Absent, the database reads any language.
+   */
+  englishOnly?: boolean;
   /**
    * Execute a search and return the ids of the page asked for (`page`, `maxResults`) + total count,
    * and a warning when the database's own query rules likely explain an empty result. `more` is
