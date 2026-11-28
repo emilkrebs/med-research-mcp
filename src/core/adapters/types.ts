@@ -22,7 +22,7 @@ export type EmptyReason = "every-word";
 export interface AdapterSearchResult {
   count: number;
   ids: string[];
-  /** Set when the database's own query rules likely explain an empty result. */
+  /** Set when the database's own query rules likely explain an empty result, or when paging stops short of `count`. */
   warning?: string;
   /** The cause behind `warning`, for databases to be grouped by; absent for a warning that is the database's alone. */
   emptyReason?: EmptyReason;
