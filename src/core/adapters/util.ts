@@ -592,11 +592,15 @@ const ISO_639_1 = new Set(
 
 /**
  * The `language` of a search as the adapters read it: trimmed and in lower case ("RU" is "ru"), or undefined for none
- * (an empty or blank one, which a client may send for "no preference", as a blank dateRange bound is none).
- * It is not checked: {@link isIso639_1} does that.
+ * (an empty or blank one, which a client may send for "no preference", as a blank dateRange bound is none). A BCP 47
+ * style tag is read by its primary subtag: "en-US" is "en", "zh-Hans-CN" is "zh". Only the shape is read there (two or
+ * three letters, then subtags of up to eight letters or digits, joined by hyphens): anything else is returned as it is.
+ * It is not checked: {@link isIso639_1} does that, so "eng-US" and "xx-US" come back as "eng" and "xx", and are refused.
  */
 export function normalizeLanguage(language: string | undefined): string | undefined {
-  return language?.trim().toLowerCase() || undefined;
+  const tag = language?.trim().toLowerCase();
+  if (!tag) return undefined;
+  return /^[a-z]{2,3}(?:-[a-z0-9]{1,8})+$/.test(tag) ? tag.slice(0, tag.indexOf("-")) : tag;
 }
 
 /** Whether `code` is a two-letter ISO 639-1 code (see {@link ISO_639_1}), in lower case. */

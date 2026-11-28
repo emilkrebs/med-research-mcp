@@ -204,7 +204,8 @@ export interface SearchInput {
    */
   sort?: "relevance" | "date";
   /**
-   * Content language, a two-letter ISO 639-1 code in any case; any other value is INVALID_INPUT, and a blank one is none.
+   * Content language, a two-letter ISO 639-1 code in any case, or a locale tag read by its primary subtag ("en-US" is
+   * "en"); any other value is INVALID_INPUT, and a blank one is none.
    * Only "ru" is applied, by ChinaXiv (it searches the Russian collection) and RussiaRxiv (all Russian); for any other
    * code a warning names the databases searched that it was not applied to (see `DatabaseAdapter.languages`).
    */

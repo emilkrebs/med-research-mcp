@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { adaptersFor } from "../src/core/adapters/registry";
+import { adaptersFor, EMPTY_DATABASE_LIST_MESSAGE } from "../src/core/adapters/registry";
 import { ChinaRXivAdapter } from "../src/core/adapters/chinarxiv";
 import { SovietRxivAdapter } from "../src/core/adapters/russiarxiv";
 import { EuropePmcAdapter } from "../src/core/adapters/europepmc";
@@ -82,6 +82,7 @@ describe("an empty database list", () => {
   it("is INVALID_INPUT in the core, saying what to send, and no longer searches pubmed", async () => {
     const error = await failure(searchLiterature({ query: "creatine", database: [] }, new LRUBackend()));
     expect(error).toMatchObject({ code: "INVALID_INPUT", recoverable: true });
+    expect(error.userMessage).toBe(EMPTY_DATABASE_LIST_MESSAGE);
     expect(error.userMessage).toContain("database is an empty list");
     for (const id of ["pubmed", "europepmc", "chinaxiv", "russiarxiv", '"all"']) expect(error.userMessage).toContain(id);
     expect(error.userMessage).toContain("leave database out to search pubmed");
@@ -112,7 +113,8 @@ describe("an empty database list", () => {
     const result = await client.callTool({ name: "literature_search", arguments: { query: "creatine", database: [] } });
     expect(result.isError).toBe(true);
     const text = (result.content as { text: string }[])[0]!.text;
-    expect(text).toContain("database is an empty list");
+    // The core's own message, from the one source.
+    expect(text).toContain(EMPTY_DATABASE_LIST_MESSAGE);
     expect(text).toContain("pubmed, europepmc, chinaxiv, russiarxiv");
     expect(text).toContain("leave database out");
     // An unknown id keeps its own message.
@@ -131,6 +133,15 @@ describe("language", () => {
     // The caller's spelling is normalised before the check: case and padding don't matter, a blank is no language.
     expect(normalizeLanguage(" RU ")).toBe("ru");
     expect(normalizeLanguage("En")).toBe("en");
+    // A BCP 47 style tag is read by its primary subtag, in any case; the check of that subtag is isIso639_1's.
+    for (const [tag, primary] of [["en-US", "en"], ["zh-CN", "zh"], ["ZH-hans-cn", "zh"], [" pt-BR ", "pt"], ["eng-US", "eng"], ["xx-US", "xx"], ["en-x-twain", "en"]] as const) {
+      expect(normalizeLanguage(tag), tag).toBe(primary);
+    }
+    // Not a tag: returned as it is (lower case), to be refused.
+    for (const bad of ["en-", "-en", "en--US", "en_us", "en-us-", "e-US", "english-us", "en-toolongsubtag", "en US"]) {
+      expect(normalizeLanguage(bad), bad).toBe(bad.toLowerCase());
+      expect(isIso639_1(normalizeLanguage(bad)!), bad).toBe(false);
+    }
     expect(normalizeLanguage("  ")).toBeUndefined();
     expect(normalizeLanguage("")).toBeUndefined();
     expect(normalizeLanguage(undefined)).toBeUndefined();
@@ -138,15 +149,16 @@ describe("language", () => {
 
   it("refuses a value that is no ISO 639-1 code with INVALID_INPUT, before any database is asked", async () => {
     const { adapter, inputs } = fakeAdapter("pubmed", "PubMed");
-    for (const language of ["xx", "eng", "en-US", "english"]) {
+    for (const language of ["xx", "eng", "english", "xx-US", "eng-US", "en_US", "en-", "-en", "en--US"]) {
       const error = await failure(searchLiterature({ query: "creatine", language }, new LRUBackend(), [adapter]));
       expect(error, language).toMatchObject({ code: "INVALID_INPUT", recoverable: true });
       expect(error.userMessage, language).toContain(`language ${JSON.stringify(language)} is not an ISO 639-1 code`);
       expect(error.userMessage, language).toContain('two-letter code such as "en", "de" or "ru"');
+      expect(error.userMessage, language).toContain('a tag such as "en-US" is read as "en"');
     }
     // A three-letter code says where PubMed's own go; the others don't mention it.
     const three = await failure(searchLiterature({ query: "creatine", language: "eng" }, new LRUBackend(), [adapter]));
-    expect(three.userMessage).toContain("eng[la]");
+    expect(three.userMessage).toContain("eng[la] for English");
     const xx = await failure(searchLiterature({ query: "creatine", language: "xx" }, new LRUBackend(), [adapter]));
     expect(xx.userMessage).not.toContain("[la]");
     expect(inputs).toEqual([]);
@@ -166,10 +178,31 @@ describe("language", () => {
   it("warns, naming the database, when a valid code reaches one that doesn't filter by it", async () => {
     const { adapter, inputs } = fakeAdapter("pubmed", "PubMed / NCBI");
     const out = await searchLiterature({ query: "creatine", language: "de" }, new LRUBackend(), [adapter]);
-    expect(out.warnings).toEqual(['language "de" was not applied to PubMed. To filter PubMed by language, add a language tag to the query, such as ger[la].']);
+    expect(out.warnings).toEqual(['language "de" was not applied to PubMed. To filter PubMed by language, add a language tag to the query, as in ger[la] for German.']);
     // The search itself still ran, with the language it was given.
     expect(inputs.map((i) => i.language)).toEqual(["de"]);
     expect(out.articles).toHaveLength(1);
+  });
+
+  it("reads a locale tag by its primary subtag, and refuses a tag whose primary subtag is no ISO 639-1 code", async () => {
+    // zh-CN and en-US were once accepted without a word; they are the codes zh and en, as for pubmed with "de" above.
+    const { adapter, inputs } = fakeAdapter("pubmed", "PubMed / NCBI");
+    for (const [tag, code] of [["en-US", "en"], ["zh-CN", "zh"], ["ZH-hans-CN", "zh"], [" pt-BR ", "pt"]] as const) {
+      const out = await searchLiterature({ query: "creatine", language: tag }, new LRUBackend(), [adapter]);
+      expect(inputs.at(-1)!.language, tag).toBe(code);
+      expect(out.warnings, tag).toEqual([`language "${code}" was not applied to PubMed. To filter PubMed by language, add a language tag to the query, as in ger[la] for German.`]);
+    }
+    // Applied as "ru" is, by the databases that read it.
+    const chinaxiv = fakeAdapter("chinaxiv", "ChinaXiv (via ChinaRxiv)", { languages: ["ru"] });
+    const ru = await searchLiterature({ query: "creatine", language: "ru-RU" }, new LRUBackend(), [chinaxiv.adapter]);
+    expect(ru.warnings).toBeUndefined();
+    expect(chinaxiv.inputs[0]!.language).toBe("ru");
+    // The primary subtag is what is checked: none of these is a code, whatever follows it.
+    for (const language of ["xx-US", "eng-US", "english-US", "en_US"]) {
+      const error = await failure(searchLiterature({ query: "creatine", language }, new LRUBackend(), [adapter]));
+      expect(error, language).toMatchObject({ code: "INVALID_INPUT" });
+      expect(error.userMessage, language).toContain(`language ${JSON.stringify(language)} is not an ISO 639-1 code`);
+    }
   });
 
   it("names every database it was not applied to, and says which codes the others apply", async () => {
@@ -182,13 +215,13 @@ describe("language", () => {
     const en = await searchLiterature({ query: "creatine", language: "en" }, new LRUBackend(), all);
     expect(en.warnings).toEqual([
       'language "en" was not applied to PubMed, Europe PMC, ChinaXiv and RussiaRxiv. ChinaXiv and RussiaRxiv apply only "ru". ' +
-        "To filter PubMed and Europe PMC by language, add a language tag to the query, such as ger[la].",
+        "To filter PubMed and Europe PMC by language, add a language tag to the query, as in ger[la] for German.",
     ]);
 
     // "ru" is applied by ChinaXiv and RussiaRxiv: only the other two are named.
     const ru = await searchLiterature({ query: "creatine", language: "ru" }, new LRUBackend(), all);
     expect(ru.warnings).toEqual([
-      'language "ru" was not applied to PubMed and Europe PMC. To filter PubMed and Europe PMC by language, add a language tag to the query, such as ger[la].',
+      'language "ru" was not applied to PubMed and Europe PMC. To filter PubMed and Europe PMC by language, add a language tag to the query, as in ger[la] for German.',
     ]);
 
     // Applied everywhere it is searched: nothing to say. And no language, no warning.
@@ -202,12 +235,27 @@ describe("language", () => {
     expect(none.warnings).toBeUndefined();
   });
 
+  it("keeps the English-only warning of a query beside the language warning: one is about the query, the other the filter", async () => {
+    const chinaxiv = fakeAdapter("chinaxiv", "ChinaXiv (via ChinaRxiv)", { languages: ["ru"], englishOnly: true }).adapter;
+    const pubmed = fakeAdapter("pubmed", "PubMed / NCBI").adapter;
+    // language "ru" is applied by ChinaXiv, which still reads only English: the query's warning stands, the filter's doesn't.
+    const ru = await searchLiterature({ query: "диабет", language: "ru" }, new LRUBackend(), [chinaxiv]);
+    expect(ru.warnings).toHaveLength(1);
+    expect(ru.warnings![0]).toMatch(/^The query holds CJK or Cyrillic letters, but ChinaXiv is searched in English/);
+    // A code ChinaXiv does not apply, with such a query: both, and PubMed named only by the language warning.
+    const de = await searchLiterature({ query: "糖尿病", language: "de" }, new LRUBackend(), [pubmed, chinaxiv]);
+    expect(de.warnings!.filter((w) => w.startsWith("The query holds CJK or Cyrillic letters, but ChinaXiv is"))).toHaveLength(1);
+    expect(de.warnings).toContain(
+      'language "de" was not applied to PubMed and ChinaXiv. ChinaXiv applies only "ru". To filter PubMed by language, add a language tag to the query, as in ger[la] for German.',
+    );
+  });
+
   it("names only the databases searched: one skipped for a design filter is left out", async () => {
     const pubmed = fakeAdapter("pubmed", "PubMed / NCBI").adapter;
     const chinaxiv = fakeAdapter("chinaxiv", "ChinaXiv (via ChinaRxiv)", { languages: ["ru"], designMetadata: false }).adapter;
     const out = await searchLiterature({ query: "creatine", language: "en", minDesignTier: 4 }, new LRUBackend(), [pubmed, chinaxiv]);
     const warning = out.warnings!.find((w) => w.startsWith("language"))!;
-    expect(warning).toBe('language "en" was not applied to PubMed. To filter PubMed by language, add a language tag to the query, such as ger[la].');
+    expect(warning).toBe('language "en" was not applied to PubMed. To filter PubMed by language, add a language tag to the query, as in ger[la] for German.');
     expect(out.warnings!.some((w) => w.includes("ChinaXiv (via ChinaRxiv) not searched"))).toBe(true);
   });
 
@@ -236,7 +284,7 @@ describe("language", () => {
   }
 
   it("is read by the ChinaXiv adapter as RussiaRxiv for ru in any case, and by no other code", async () => {
-    for (const [language, source] of [["ru", "russiarxiv"], ["RU", "russiarxiv"], [" Ru ", "russiarxiv"], ["zh", "chinaxiv"], ["en", "chinaxiv"], [undefined, "chinaxiv"]] as const) {
+    for (const [language, source] of [["ru", "russiarxiv"], ["RU", "russiarxiv"], [" Ru ", "russiarxiv"], ["ru-RU", "russiarxiv"], ["RU-ru", "russiarxiv"], ["zh", "chinaxiv"], ["en", "chinaxiv"], ["zh-CN", "chinaxiv"], [undefined, "chinaxiv"]] as const) {
       const { http, urls } = chinarxivHttp();
       await new ChinaRXivAdapter(http).search({ query: "clinical", ...(language ? { language } : {}) });
       expect(new URL(urls[0]!).searchParams.get("source"), String(language)).toBe(source);
@@ -286,8 +334,7 @@ describe("abstractMaxChars below the first word", () => {
     const { client, server } = await connect();
     const { tools } = await client.listTools();
     const props = (tools.find((t) => t.name === "literature_search")!.inputSchema as { properties: Record<string, { description: string }> }).properties;
-    expect(props.abstractMaxChars!.description).toContain("If the first word and the … don't fit in the limit, that word is cut where it stands");
-    expect(props.abstractMaxChars!.description).toContain("1 leaves the abstract out");
+    expect(props.abstractMaxChars!.description).toContain("at a word boundary (mid-word if the first word is too long)");
     await client.close();
     await server.close();
   });
@@ -298,12 +345,11 @@ describe("tool descriptions", () => {
     const { client, server } = await connect();
     const { tools } = await client.listTools();
     const props = (name: string) => (tools.find((t) => t.name === name)!.inputSchema as { properties: Record<string, { description: string }> }).properties;
-    expect(props("literature_search").database!.description).toContain("not empty");
-    expect(props("literature_search").language!.description).toContain("ISO 639-1");
-    expect(props("literature_search").language!.description).toContain("any other value is refused");
+    expect(props("literature_search").language!.description).toContain("ISO 639-1; others are refused");
+    expect(props("literature_search").language!.description).toContain("[la] tag");
     expect(props("literature_fulltext").id!.description).toContain("PMID:…");
     expect(props("literature_fulltext").id!.description).toContain("MED:…");
-    expect(props("literature_fulltext").doi!.description).toContain("%2F");
+    expect(props("literature_fulltext").doi!.description).toContain("doi.org link");
     await client.close();
     await server.close();
   });

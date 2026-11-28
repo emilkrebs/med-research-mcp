@@ -54,12 +54,14 @@ export function adaptersFor(database: string | string[] | undefined): DatabaseAd
   return [...new Set(ids)].map((id) => ADAPTERS[id]!);
 }
 
+/** What a caller that sent a `database` list with no entry is told, by the core and by the MCP schema alike. */
+export const EMPTY_DATABASE_LIST_MESSAGE =
+  `database is an empty list, so there is nothing to search. Send one id or a list of them (${Object.keys(ADAPTERS).join(", ")}), ` +
+  `or "all"; leave database out to search pubmed.`;
+
 /** INVALID_INPUT for a `database` list with no entry, saying what to send. */
 export function emptyDatabaseList(): ResearchApiException {
-  return errors.invalidInput(
-    `database is an empty list, so there is nothing to search. Send one id or a list of them (${Object.keys(ADAPTERS).join(", ")}), ` +
-      `or "all"; leave database out to search pubmed.`,
-  );
+  return errors.invalidInput(EMPTY_DATABASE_LIST_MESSAGE);
 }
 
 /** INVALID_INPUT naming the unknown ids and the known ones. */

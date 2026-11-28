@@ -79,10 +79,10 @@ function validateSearch(input: SearchInput): void {
   const language = normalizeLanguage(input.language);
   if (language !== undefined && !isIso639_1(language)) {
     // PubMed's own codes have three letters; they go into the query, as a [la] tag.
-    const tag = /^[a-z]{3}$/.test(language) ? " PubMed's three-letter codes go in the query as a tag, such as eng[la]." : "";
+    const tag = /^[a-z]{3}$/.test(language) ? " PubMed's three-letter codes go in the query as a tag, as in eng[la] for English." : "";
     throw errors.invalidInput(
-      `language ${JSON.stringify(input.language)} is not an ISO 639-1 code. Send a two-letter code such as "en", "de" or "ru", ` +
-        `or leave language out.${tag}`,
+      `language ${JSON.stringify(input.language)} is not an ISO 639-1 code. Send a two-letter code such as "en", "de" or "ru" ` +
+        `(a tag such as "en-US" is read as "en"), or leave language out.${tag}`,
     );
   }
   if (input.page !== undefined) {
@@ -359,7 +359,7 @@ function languageWarning(language: string, unapplied: DatabaseAdapter[]): string
   return (
     `language ${JSON.stringify(language)} was not applied to ${names(unapplied)}.` +
     (partial.length > 0 ? ` ${names(partial)} ${partial.length > 1 ? "apply" : "applies"} only ${nameList(applies)}.` : "") +
-    (none.length > 0 ? ` To filter ${names(none)} by language, add a language tag to the query, such as ger[la].` : "")
+    (none.length > 0 ? ` To filter ${names(none)} by language, add a language tag to the query, as in ger[la] for German.` : "")
   );
 }
 
