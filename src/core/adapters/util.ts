@@ -542,8 +542,14 @@ const phraseBefore = (words: string[], tag: string, lead: string | undefined): s
   return phrase === undefined ? undefined : `${lead ? `${lead} AND ` : ""}"${phrase}"${tag}`;
 };
 
-/** The group with `tag` after each of its terms (a quoted phrase, a word that is no operator, unless a tag follows it already). */
-function tagEachTerm(group: string, tag: string): string | undefined {
+/**
+ * The group with `tag` after each of its terms (a quoted phrase, a word that is no operator, unless a tag follows it
+ * already). Undefined for a group with no term, and, for a tag whose term is a name (`names`: an author or a journal),
+ * for one where two terms stand side by side with no operator between (`(Kreider R OR Smith J)[au]`,
+ * `(N Engl J Med OR Lancet)[ta]`): tagging each word would make an initial an author of its own, or a word a journal.
+ * Words of a title or abstract tag stay tagged one by one (`(sleep apnea OR cpap)[ti]`), as each is a word of the field.
+ */
+function tagEachTerm(group: string, tag: string, names: boolean): string | undefined {
   let tokens: QueryToken[];
   try {
     tokens = tokenize(group);
@@ -551,12 +557,21 @@ function tagEachTerm(group: string, tag: string): string | undefined {
     return undefined;
   }
   let out = "";
-  tokens.forEach((token, i) => {
+  let terms = 0;
+  // What the last token other than a space was: a term (or a tag or group that ends one) or something a term may follow.
+  let afterTerm = false;
+  for (const [i, token] of tokens.entries()) {
     out += token.text;
-    if (token.kind !== "quoted" && !(token.kind === "word" && !/^(?:AND|OR|NOT)$/.test(token.text))) return;
+    if (token.kind === "space") continue;
+    const isOperator = token.kind === "word" && /^(?:AND|OR|NOT)$/.test(token.text);
+    const isTerm = token.kind === "quoted" || (token.kind === "word" && !isOperator);
+    if (isTerm && afterTerm && names) return undefined;
+    afterTerm = isTerm || token.kind === "tag" || token.kind === "close";
+    if (!isTerm) continue;
+    terms++;
     if (tokens.slice(i + 1).find((t) => t.kind !== "space")?.kind !== "tag") out += tag;
-  });
-  return out;
+  }
+  return terms > 0 ? out : undefined;
 }
 
 /**
@@ -593,7 +608,7 @@ function droppedTagWarning({ tag, name, cause, term, lead }: DroppedTag): string
       return `${head}it follows Europe PMC field syntax (${lead?.split(" ").at(-1)}) with no operator between${effect}.${sentence(fix && `put AND between them: ${fix}`)}`;
     }
     case "after-group": {
-      const fix = term ? readable(tagEachTerm(term, tag)) : undefined;
+      const fix = term ? readable(tagEachTerm(term, tag, kind === "au" || kind === "ta")) : undefined;
       return `${head}it follows a parenthesised group.${sentence(fix && `tag each term inside the group instead: ${fix}`)}`;
     }
     case "joined":
@@ -645,12 +660,17 @@ export function droppedTagWarnings(dropped: DroppedTag[]): string[] {
 
 /**
  * Whether the query has Europe PMC's own `FIELD:value` syntax (`SRC:PPR`, `TITLE_ABS:sleep`, `FIRST_PDATE:[2020 TO 2021]`): a word
- * with a letter-and-underscore name before a colon. PubMed reads such a term as words, so the totals of the two databases
- * are of two different searches. False for a query that can't be parsed.
+ * with a letter-and-underscore name before a colon and a value right after it. PubMed reads such a term as words, so the
+ * totals of the two databases are of two different searches. A word that only ends in a colon (`peptides: TB-500`) is
+ * punctuation, not a field. False for a query that can't be parsed.
  */
 export function hasEuropePmcSyntax(query: string): boolean {
   try {
-    return tokenize(query).some((token) => token.kind === "word" && /^[A-Za-z_]+:/.test(token.text));
+    const tokens = tokenize(query);
+    return tokens.some(
+      (token, i) =>
+        token.kind === "word" && (/^[A-Za-z_]+:\S/.test(token.text) || (/^[A-Za-z_]+:$/.test(token.text) && tokens[i + 1]?.kind === "quoted")),
+    );
   } catch {
     return false;
   }

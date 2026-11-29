@@ -167,7 +167,7 @@ describe("hasEuropePmcSyntax", () => {
     for (const q of ["SRC:PPR", "creatine SRC:PPR", "TITLE_ABS:sleep AND apnea", "(CITED:[10 TO *] OR a)", "AUTH:\"Kreider R\"", "FIRST_PDATE:[2020-01-01 TO 2021-12-31]", "x AND NOT SRC:MED"]) {
       expect(hasEuropePmcSyntax(q), q).toBe(true);
     }
-    for (const q of ["TB-500", "creatine[tiab] AND sleep[tiab:~3]", '"SRC:PPR"', 'TB-500 "TITLE_ABS:x"', "sleep apnea", "5-HT", "(unbalanced", '"unterminated SRC:PPR', ""]) {
+    for (const q of ["TB-500", "creatine[tiab] AND sleep[tiab:~3]", '"SRC:PPR"', 'TB-500 "TITLE_ABS:x"', "sleep apnea", "5-HT", "peptides: TB-500", "(unbalanced", '"unterminated SRC:PPR', ""]) {
       expect(hasEuropePmcSyntax(q), q).toBe(false);
     }
   });

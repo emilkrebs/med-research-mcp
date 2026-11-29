@@ -171,6 +171,17 @@ describe("droppedTagWarnings", () => {
     expect(warn("(sleep OR apnea)[tiab]")[0]).not.toMatch(/tirzepatide|semaglutide/);
   });
 
+  it("suggests no rewrite of an author or journal group whose terms stand side by side, or of an empty group", () => {
+    // Tagging each word would make "R" an author and "N" a journal: (Kreider[au] R[au] OR Smith[au] J[au]) found 0 records
+    // on Europe PMC where Kreider R[au] OR Smith J[au] found 39,318 (2026-11-28).
+    const group = "[au] was ignored on europepmc: it follows a parenthesised group.";
+    expect(warn("(Kreider R OR Smith J)[au]")).toEqual([group]);
+    expect(warn("(N Engl J Med OR Lancet)[ta]")).toEqual(["[ta] was ignored on europepmc: it follows a parenthesised group."]);
+    expect(warn("()[tiab]")[0]).not.toContain("Tag each term");
+    // Operators between the terms, a nested group and a tagged term still get the rewrite.
+    expect(warn("((sleep OR apnea) AND cpap[tiab])[ti]")[0]).toContain("((sleep[ti] OR apnea[ti]) AND cpap[tiab])");
+  });
+
   it("suggests no rewrite that Europe PMC would take apart again", () => {
     // A publication type it doesn't read, and a field term it can't tag.
     expect(warn('("clinical trial" OR review)[pt]')).toEqual(["[pt] was ignored on europepmc: it follows a parenthesised group."]);
