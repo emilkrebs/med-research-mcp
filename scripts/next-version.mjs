@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
  * Picks the version for an automatic next release of the commit checked out, or
- * decides there shouldn't be one. publish.yml runs it once CI has passed on a push
- * to main.
+ * decides there shouldn't be one. publish.yml runs it on the weekly next schedule
+ * (and on a manual dispatch), on main's tip.
  *
  * The version is `<base>-next.<n>.g<sha>`, for example 0.8.1-next.2.gb28f2da:
  * - base: the version in package.json if it's ahead of the last release (main
@@ -15,9 +15,10 @@
  * The last release is the newest `v<x.y.z>` tag in the commit's history.
  * Pre-release tags don't count.
  *
- * There's no next release when main has moved past the commit (the newer commit's
- * own run publishes that one), or when nothing that ships has changed since the
- * commit the current `next` build came from, e.g. a docs-only commit or a re-run.
+ * There's no next release when main has moved past the checkout (the next
+ * scheduled run picks the newer tip up), or when nothing that ships has changed
+ * since the commit the current `next` build came from, e.g. a week of docs-only
+ * commits.
  *
  * Prints what it decided, and in GitHub Actions writes `version=<version>` to
  * $GITHUB_OUTPUT, or `version=` when there's nothing to publish.
@@ -81,7 +82,7 @@ function nextBuildCommit(name) {
 function decide() {
   const head = git("rev-parse", "HEAD");
   const tip = git("ls-remote", "--exit-code", "origin", "refs/heads/main").split(/\s/)[0];
-  if (head !== tip) return { reason: `main has moved on to ${tip.slice(0, 7)}, whose own run publishes it.` };
+  if (head !== tip) return { reason: `main has moved on to ${tip.slice(0, 7)}; the next scheduled run publishes it.` };
 
   const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf-8"));
   const built = nextBuildCommit(pkg.name);
