@@ -1,9 +1,10 @@
 # Publishes to npm. Two jobs do it:
 # - `publish`, when a GitHub release is published: a pre-release version
 #   (0.6.0-next.1) goes to the `next` dist-tag, any other to `latest`;
-# - `next`, when CI passes on a push to main: a build of that commit, versioned
-#   by scripts/next-version.mjs (0.8.1-next.2.gb28f2da), goes to `next`. No tag,
-#   no GitHub release, and nothing is committed.
+# - `next`, once a week (and on a manual dispatch): a build of main's tip,
+#   versioned by scripts/next-version.mjs (0.8.1-next.2.gb28f2da), goes to
+#   `next`, but only when something that ships changed since the current next
+#   build. No tag, no GitHub release, and nothing is committed.
 # A third, `registry`, follows `publish` for a stable version only and lists
 # it in the official MCP registry from server.json.
 # npm trusted publishing authenticates both (OIDC, no token), and npm adds
@@ -18,11 +19,12 @@ name: Publish
 on:
   release:
     types: [published]
-  # Matches ci.yml's `name`; renaming that workflow stops next releases.
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
+  # Weekly next build, Monday 06:00 UTC. The job skips when nothing that ships
+  # changed since the current next build, so a quiet week publishes nothing.
+  schedule:
+    - cron: "0 6 * * 1"
+  # An immediate next build outside the schedule; the job only runs on main.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -152,22 +154,18 @@ jobs:
 
   next:
     name: npm (next)
-    # Only CI runs for pushes to main in this repository, not in a fork, and only
-    # while the commit is still main's tip (github.sha, for a workflow_run): a
-    # pull request's run, from a branch or a fork, never publishes, and neither
-    # does a run for an older commit that finishes late or is re-run.
+    # The weekly schedule, or a manual dispatch, in this repository and not in a
+    # fork; a dispatch only publishes when it runs on main. The version script
+    # skips the build when main has moved past the checkout or nothing that
+    # ships changed since the current next build.
     if: >-
-      github.event_name == 'workflow_run' &&
       github.repository == 'emilkrebs/med-research-mcp' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.head_sha == github.sha
+      (github.event_name == 'schedule' ||
+       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
-    # One next build at a time, and a newer tip's build replaces a pending one.
-    # The group is the job's, not the workflow's: every CI run that completes on
-    # a branch named main starts this workflow, and a skipped job is never
-    # queued, so it can't cancel the tip's pending build.
+    # One next build at a time; a dispatch that joins a running build waits for
+    # it. The group is the job's, not the workflow's, so next builds and release
+    # publishes never cancel or wait on each other.
     concurrency:
       group: publish-next
       cancel-in-progress: false
@@ -176,11 +174,10 @@ jobs:
       contents: read
       id-token: write # npm trusted publishing and provenance
     steps:
-      # The commit CI passed on, with all history and tags: the version counts
-      # commits since the last release tag.
+      # Main's tip, with all history and tags: the version counts commits since
+      # the last release tag.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -197,9 +194,19 @@ jobs:
         id: version
         run: node scripts/next-version.mjs
 
-      # CI has already typechecked and tested this commit on every supported Node.
+      # The schedule doesn't wait for CI, so the job checks the commit itself
+      # before publishing it.
       - if: steps.version.outputs.version != ''
         run: npm ci
+
+      - if: steps.version.outputs.version != ''
+        run: npm run check:registry
+
+      - if: steps.version.outputs.version != ''
+        run: npm run typecheck
+
+      - if: steps.version.outputs.version != ''
+        run: npm test
 
       # The version is set in this checkout only. mcpb/manifest.json ships in
       # the package too, so it gets the version as well. prepublishOnly builds
