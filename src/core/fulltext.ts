@@ -41,8 +41,11 @@
  * request is made anyway and no cache holds a record, one is asked for beside the text's own request, which takes
  * far longer, and the text waits for it at most STANDING_WAIT_MS: Europe PMC's record for a PMCID or preprint id (a
  * search caches a record under its PMID, where a PMCID doesn't find it), and, for a text fetched by a DOI that no record
- * confirms (an id with no record of its own, or a record that has no DOI or can't be read in time), Europe PMC's record of
- * the DOI: the record of the id says nothing of that DOI's text, so it isn't put into the warning of it.
+ * confirms (an id with no record of its own, whatever its shape, a PMID included, or a record that has no DOI or can't be
+ * read in time), Europe PMC's record of the DOI: the record of the id says nothing of that DOI's text, so it isn't put into
+ * the warning of it. On the abstract fallback, which the routes of that DOI led to, the records of both speak. A DOI's
+ * record that couldn't be read in time (it came late, or the request failed) is said not to have been, since saying nothing
+ * would read as a record without a flag.
  * Not for the later parts of a text (offset above 0), which the first call's lookup has served. It is read
  * from the records at every call and never stored with a text: a full text cached for 30 days is served with a
  * retraction recorded after it was cached.
@@ -92,7 +95,7 @@ const DEFAULT_TIMEOUT_MS = 20_000;
  * answered in 50-301 ms (5 requests) and the text, `fullTextXML`, in 3.8-6.1 s (4 requests); the esummary of its PMID
  * 41695609 answered in 211-706 ms (8 requests: 5 alone, 3 inside a call), while 5 calls given the PMID and its DOI took
  * 1.1-21.0 s, one of which found no text. The record is there long before the text, and only a lookup that outlasts this is
- * left out of the warning. It is also the longest a call that was given a DOI waits for the record of its id, which says
+ * left out of the warning (the warning then says, for a DOI's record, that its status wasn't checked). It is also the longest a call that was given a DOI waits for the record of its id, which says
  * whether the DOI is the id's own and where else to fetch from; one that outlasts it goes on with the DOI unchecked. A PMID
  * given alone waits for its esummary as long as it takes: without it there is no DOI to go on.
  */
@@ -339,8 +342,9 @@ export async function fetchFulltext(
   let doi: string | undefined;
   /**
    * Whether the DOI given is not known to be the id's own: the id's record has no DOI to confirm it with, it couldn't
-   * be read in time, there is no such record (an id of none of the shapes above, a ChinaRxiv id). A text fetched by
-   * that DOI is that DOI's, and the id's record has nothing to say of it (see `standingOf`).
+   * be read in time, there is no such record (a PMID that PubMed has none of, an id of none of the shapes above, a
+   * ChinaRxiv id). A text fetched by that DOI is that DOI's, and the id's record has nothing to say of it; the DOI's
+   * record speaks for it, and beside the id's on the abstract fallback (see `standingOf`).
    */
   let doiUnconfirmed = Boolean(inputDoi);
   const startedAt = now();
@@ -348,17 +352,45 @@ export async function fetchFulltext(
   const standingWait = <T>(promise: Promise<T>): Promise<T | undefined> => within(Math.max(0, STANDING_WAIT_MS - (now() - startedAt)), promise);
   /**
    * The warning's first words: what the records say about the article's standing (see {@link standingNote}). The text of
-   * a `source` is the article of the id for Europe PMC's (by the id's PMCID) and ChinaRxiv's, and for the abstract
-   * returned in place of a text (no source); the records of the id speak for it. A text of the DOI (Unpaywall, proxy,
-   * direct) is the id's only while the DOI is: otherwise only the records looked up by the DOI speak for it, and an id
-   * with none of its own has only those.
+   * a `source` is the article of the id for Europe PMC's (by the id's PMCID) and ChinaRxiv's: the records of the id
+   * speak for it, and the DOI's never do. A text of the DOI (Unpaywall, proxy, direct) is the id's only while the DOI
+   * is: otherwise only the records looked up by the DOI speak for it. The abstract returned in place of a text (no
+   * source) is the id's, and the routes that found no text were those of the DOI: the records of the id speak for the
+   * abstract, and those of the DOI too while no record of the id confirms it. That holds whatever the id is: a PMID
+   * whose record is missing or has no DOI, a PMCID, an id of no record at all.
+   *
+   * Two things are said where the DOI's records are in play. On the fallback, whose abstract is the id's, when the id
+   * names an article of its own, which may be another than the DOI's, a flag that only the DOI's record has is said to be
+   * the DOI's paper's, naming the flag when the id's record has others (a text of the DOI is that paper's, and needs no
+   * saying). And when the DOI's record was not read (it came late, or the request failed; Europe PMC's answer that it has
+   * none is an answer), the warning says that the paper's standing wasn't checked, as for a PMID's text served without
+   * its record. Not for the later parts of a text, which ask for no record.
    */
   const standingOf = (source: Source | undefined, ...more: (Article | undefined)[]): string | undefined => {
     const doiRoute = source === "unpaywall" || source === "proxy" || source === "direct";
     const own = [article, ...looked, ...cachedRecords(cache, recordId)];
     const ofDoi = [...byDoi, ...cachedRecords(cache, undefined, doi)];
-    const records = recordId === undefined ? ofDoi : doiRoute ? (doiUnconfirmed ? ofDoi : [...own, ...ofDoi]) : own;
-    return standingNote([...records, ...more]);
+    const doiSpeaks = doiRoute || (source === undefined && doiUnconfirmed);
+    const ofId = doiRoute && doiUnconfirmed ? [] : own;
+    const flagged = standingNote([...ofId, ...(doiSpeaks ? ofDoi : []), ...more]);
+    // Flags that only the DOI's record has, while the id names an article that no record has shown to be the DOI's. A flag the
+    // id's own record has too is not the DOI's alone (the two may be one paper, or two), so only the others are named.
+    const nameable = source === undefined && doiUnconfirmed && recordId !== undefined;
+    const idFlags = nameable ? standingFlags([...ofId, ...more]) : [];
+    const doiOnly = nameable ? standingFlags(ofDoi).filter((flag) => !idFlags.includes(flag)) : [];
+    const named =
+      flagged !== undefined && doiOnly.length > 0
+        ? `${flagged} ${
+            idFlags.length === 0
+              ? `It is the paper of doi ${doi} that is flagged;`
+              : `The ${doiOnly.map((flag) => STANDING_LABELS[flag]).join(" and ")} flag${doiOnly.length > 1 ? "s belong" : " belongs"} to the paper of doi ${doi};`
+          } no record of ${id} confirms that DOI.`
+        : flagged;
+    const unchecked =
+      doiSpeaks && doiUnconfirmed && offset === 0 && ofDoi.length === 0 && !doiAnswered
+        ? `Europe PMC's record of doi ${doi} couldn't be read in time, so that paper's retraction and correction status wasn't checked.`
+        : undefined;
+    return joinNotes(named, unchecked);
   };
   const standing = (...more: (Article | undefined)[]): string | undefined => standingOf(undefined, ...more);
 
@@ -368,10 +400,14 @@ export async function fetchFulltext(
   const adapterFor = deps.adapter ?? defaultAdapter;
   let recordLookup: Promise<Article | undefined> | undefined;
   let doiLookup: Promise<Article | undefined> | undefined;
+  /** Whether Europe PMC has answered the lookup of the DOI's record, with a record or with none. */
+  let doiAnswered = false;
   const recordOfDoi = (d: string): Promise<Article | undefined> =>
     (doiLookup ??= lookUpByDoi(d, cache, adapterFor).then((found) => {
       if (found) byDoi.push(found);
-      return found;
+      // Europe PMC's answer that it has no record (null) is an answer; a request that failed or hasn't come is none.
+      if (found !== undefined) doiAnswered = true;
+      return found ?? undefined;
     }));
   const record = (): Promise<Article | undefined> =>
     (recordLookup ??= recordId
@@ -700,6 +736,12 @@ export async function fetchFulltext(
     fallbackWarning({
       doi,
       pmcid,
+      // Whether the id's record was read when the routes were chosen: without one, no DOI was known to try, which is not the
+      // record having none. (`retried`, read later, doesn't count: its DOI, if it has one, opened no route.)
+      recordRead: Boolean(article ?? idRecord),
+      // None for a PMID (esummary carries no url, and a cached Europe PMC record of it would make the warning depend on the cache)
+      // or a ChinaRxiv id (its record's url is the page that has just had no text; the translation note names the original).
+      url: isPmid(id) || chinarxivId ? undefined : (article ?? idRecord)?.url,
       unpaywall: unpaywallAnswer,
       unpaywallSharedContact: unpaywall.sharedContact,
       proxyConfigured: Boolean(proxyPrefix),
@@ -821,18 +863,19 @@ const doiMisses = new WeakMap<Cache, LRUCache<string, true>>();
  * The record of a DOI, from Europe PMC (which holds PubMed's records too; see {@link RecordSource.fetchByDoi}), for the
  * standing of a text fetched by a DOI that no record confirms, and for the abstract of an id that has no other. Kept for
  * the next call under {@link doiSummaryKey}; that Europe PMC has none is remembered for {@link DOI_MISS_TTL_MS}. A failed
- * lookup is no record and is not remembered: callers carry on without.
+ * lookup is no record and is not remembered: callers carry on without. `null` is Europe PMC's answer that it has no record
+ * (or the memory of it), `undefined` that it couldn't say: the request failed, or there is no adapter to ask.
  */
-async function lookUpByDoi(doi: string, cache: Cache, adapterFor: NonNullable<FulltextDeps["adapter"]>): Promise<Article | undefined> {
+async function lookUpByDoi(doi: string, cache: Cache, adapterFor: NonNullable<FulltextDeps["adapter"]>): Promise<Article | null | undefined> {
   const known = cache.getSummary(doiSummaryKey(doi));
   if (known) return known;
   let misses = doiMisses.get(cache);
   if (!misses) doiMisses.set(cache, (misses = new LRUCache({ max: 1000, ttl: DOI_MISS_TTL_MS })));
-  if (misses.has(doi.toLowerCase())) return undefined;
+  if (misses.has(doi.toLowerCase())) return null;
   try {
     const adapter = await adapterFor("europepmc");
     if (!adapter?.fetchByDoi) return undefined;
-    const found = (await adapter.fetchByDoi(doi)) ?? undefined;
+    const found = (await adapter.fetchByDoi(doi)) ?? null;
     if (found) cache.setSummary(doiSummaryKey(doi), found);
     else misses.set(doi.toLowerCase(), true);
     return found;
@@ -915,6 +958,19 @@ function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined> {
 function joinNotes(...notes: (string | undefined)[]): string | undefined {
   const present = notes.filter((n): n is string => Boolean(n));
   return present.length > 0 ? present.join(" ") : undefined;
+}
+
+/** The flags that open the warning, in the order it names them, as the warning writes them. */
+const STANDING_LABELS: Partial<Record<RecordFlag, string>> = {
+  retracted: "RETRACTED",
+  notice: "NOTICE",
+  "expression-of-concern": "EXPRESSION OF CONCERN",
+};
+
+/** Which of the flags the warning opens with (see {@link standingNote}) the records carry, in that order. */
+function standingFlags(records: readonly (Article | null | undefined)[]): RecordFlag[] {
+  const flags = records.filter((r): r is Article => Boolean(r)).flatMap((record) => classifyDesign(record).flags);
+  return (Object.keys(STANDING_LABELS) as RecordFlag[]).filter((flag) => flags.includes(flag));
 }
 
 /** The notice kinds a notice record's publication types name, with the grader's NOTICE types (grader.ts). */
@@ -1112,6 +1168,10 @@ const looksPaywalled = (miss: Miss): boolean =>
 function fallbackWarning(ctx: {
   doi: string | undefined;
   pmcid: string | undefined;
+  /** Whether the id's record was read. Where there was no DOI to try, that says whether the record has none or couldn't be had. */
+  recordRead: boolean;
+  /** The record's url, which a browser may open when there was no DOI to try; undefined when it has none. */
+  url: string | undefined;
   /** What Unpaywall answered; undefined when there was no DOI to ask about. */
   unpaywall: UnpaywallLookup | undefined;
   /** Whether Unpaywall requests carry the project's shared contact address. */
@@ -1146,6 +1206,15 @@ function fallbackWarning(ctx: {
     if (ctx.unpaywallSharedContact && status !== undefined && status >= 400 && status < 500) {
       parts.push("The lookup carried the project's shared contact address: set your own in NCBI_EMAIL or MED_RESEARCH_UNPAYWALL_EMAIL.");
     }
+  } else if (!ctx.doi) {
+    // No DOI, so the routes that go by one never ran: say so, as the other locations are said to have answered. "No DOI" is
+    // said only of a record that was read; one that couldn't be read gave no DOI to go by, and may have one.
+    const skipped = ctx.proxyConfigured ? "Unpaywall, the proxy and the publisher's site" : "Unpaywall and the publisher's site";
+    parts.push(
+      ctx.recordRead
+        ? `The record has no DOI, so ${skipped} were not tried.${ctx.url ? ` A browser may open ${ctx.url}.` : ""}`
+        : `The record couldn't be read, so no DOI was known and ${skipped} were not tried.`,
+    );
   } else if (unpaywall) {
     const reasons = [...new Set(of("unpaywall").map(describeMiss))];
     if (reasons.length > 0) {

@@ -1363,7 +1363,8 @@ describe("fetchFulltext — the record's standing, said first", () => {
     const onEfetch = vi.fn();
     const unknown = await fetchFulltext({ id: "12345678", doi: DOI }, new LRUBackend(), fakeClient({ onEsummary, onEfetch }), pdf());
     expect(unknown).toMatchObject({ source: "unpaywall" });
-    expect(unknown.warning).toBeUndefined();
+    // No flag, and the DOI's record couldn't be read either (nothing answers here): the warning says that the status wasn't checked.
+    expect(unknown.warning).toBe(`Europe PMC's record of doi ${DOI} couldn't be read in time, so that paper's retraction and correction status wasn't checked.`);
     expect(onEsummary).toHaveBeenCalledTimes(1);
     expect(onEfetch).not.toHaveBeenCalled();
   });
@@ -1816,7 +1817,8 @@ describe("fetchFulltext — a PMID given with its DOI, whose record no cache hol
       release(new Map([[PMID, retracted]]));
       const out = await call;
       expect(out).toMatchObject({ source: "unpaywall", doi: DOI });
-      expect(out.warning).toBeUndefined();
+      // Nothing is said of the PMID's record, and of the DOI's, which nothing answers here, that it wasn't read.
+      expect(out.warning).toBe(`Europe PMC's record of doi ${DOI} couldn't be read in time, so that paper's retraction and correction status wasn't checked.`);
       expect(fetchUrl).toHaveBeenCalledTimes(1);
       expect(esummary).toHaveBeenCalledTimes(1);
       // It is kept for the next call, which has the record, and so the text's warning.
@@ -1890,7 +1892,8 @@ describe("fetchFulltext — a PMID given with its DOI, whose record no cache hol
     const out = await fetchFulltext({ id: PMID, doi: DOI }, new LRUBackend(), client, deps);
     expect(out).toMatchObject({ source: "unpaywall", doi: DOI });
     expect(lookup).toHaveBeenCalledWith(DOI);
-    expect(out.warning).toBeUndefined();
+    // Not the PMID's flag, which isn't the DOI's; and the DOI's own record couldn't be read (nothing answers here).
+    expect(out.warning).toBe(`Europe PMC's record of doi ${DOI} couldn't be read in time, so that paper's retraction and correction status wasn't checked.`);
   });
 
   it.each(paths)("returns what it has on $name when the lookup fails or finds no record, and never throws for it", async (path) => {

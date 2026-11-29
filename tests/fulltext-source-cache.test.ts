@@ -26,6 +26,8 @@ const PMID_B = "16060722";
 const VOJTA_DOI = "10.3389/fneur.2024.1391448";
 const VOJTA_NOTICE = "42707607";
 const RETRACTED_START = 'RETRACTED: this record is flagged "retracted" (as in literature_search): do not use its findings as evidence.';
+/** Said where the DOI's record, which a text or the fallback is flagged by, wasn't read: it came late, or the request failed. */
+const unchecked = (doi: string): string => `Europe PMC's record of doi ${doi} couldn't be read in time, so that paper's retraction and correction status wasn't checked.`;
 
 const retractedA: Article = {
   id: A,
@@ -364,10 +366,15 @@ describe("a DOI given with an id that names no record is looked up for the artic
     // (A publisher's "RETRACTED:" title marker flags a record too, so the title is the plain one.)
     const plain = europePmc([{ ...vojtaRecord, title: "Critical review of the evidence for Vojta Therapy", publicationTypes: ["Journal Article"], corrections: [] }]);
     expect((await fetchFulltext({ id: "x", doi: VOJTA_DOI }, new LRUBackend(), client, { ...pdf(), adapter: plain.adapter })).warning).toBeUndefined();
-    for (const adapter of [europePmc().adapter, () => undefined, () => ({ fetch: async () => [] }), () => ({ fetch: async () => [], fetchByDoi: async () => Promise.reject(new Error("Europe PMC is down")) })] as const) {
+    // Europe PMC's answer that it has no record of the DOI is an answer: nothing to flag, and nothing unchecked to say.
+    const none = await fetchFulltext({ id: "x", doi: VOJTA_DOI }, new LRUBackend(), client, { ...pdf(), adapter: europePmc().adapter });
+    expect(none.source).toBe("unpaywall");
+    expect(none.warning).toBeUndefined();
+    // No adapter to ask, one that can't look a DOI up, and a request that failed are no answer: the warning says so.
+    for (const adapter of [() => undefined, () => ({ fetch: async () => [] }), () => ({ fetch: async () => [], fetchByDoi: async () => Promise.reject(new Error("Europe PMC is down")) })] as const) {
       const out = await fetchFulltext({ id: "x", doi: VOJTA_DOI }, new LRUBackend(), client, { ...pdf(), adapter });
       expect(out.source).toBe("unpaywall");
-      expect(out.warning).toBeUndefined();
+      expect(out.warning).toBe(unchecked(VOJTA_DOI));
     }
   });
 
@@ -383,7 +390,7 @@ describe("a DOI given with an id that names no record is looked up for the artic
     await vi.advanceTimersByTimeAsync(STANDING_WAIT_MS);
     const out = await call;
     expect(out.source).toBe("unpaywall");
-    expect(out.warning).toBeUndefined();
+    expect(out.warning).toBe(unchecked(VOJTA_DOI));
     release(vojtaRecord);
     await vi.advanceTimersByTimeAsync(0);
     // The text is cached; the record, which arrived late, is what the next call warns by.
@@ -832,8 +839,10 @@ describe("a DOI no record answers for is not searched for on every call", () => 
     const { client } = pubmed([]);
     const fetchByDoi = vi.fn().mockRejectedValueOnce(new Error("Europe PMC is down")).mockResolvedValue(vojtaRecord);
     const adapter: FulltextDeps["adapter"] = () => ({ fetch: async () => [], fetchByDoi });
-    expect((await fetchFulltext({ id: "x", doi: VOJTA_DOI }, cache, client, { ...page(), adapter })).warning).toBeUndefined();
-    expect((await fetchFulltext({ id: "x", doi: VOJTA_DOI }, cache, client, { ...page(), adapter })).warning).toContain(RETRACTED_START);
+    expect((await fetchFulltext({ id: "x", doi: VOJTA_DOI }, cache, client, { ...page(), adapter })).warning).toBe(unchecked(VOJTA_DOI));
+    const again = await fetchFulltext({ id: "x", doi: VOJTA_DOI }, cache, client, { ...page(), adapter });
+    expect(again.warning).toContain(RETRACTED_START);
+    expect(again.warning).not.toContain("wasn't checked");
     expect(fetchByDoi).toHaveBeenCalledTimes(2);
   });
 });
