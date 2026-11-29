@@ -27,6 +27,7 @@ import {
   type DatabaseAdapter,
   UnpaywallClient,
 } from "../core/index.js";
+import { EMPTY_DATABASE_LIST_MESSAGE } from "../core/adapters/registry.js";
 import { withDeadline } from "../core/request.js";
 import { envSetting, packageVersion } from "../core/version.js";
 import { printedResult } from "./output.js";
@@ -173,7 +174,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
           "identify a person; describe the condition or intervention instead.",
       ),
     database: z
-      .union([DATABASE_OR_ALL, z.array(DATABASE_OR_ALL)], {
+      .union([DATABASE_OR_ALL, z.array(DATABASE_OR_ALL).min(1, EMPTY_DATABASE_LIST_MESSAGE)], {
         error: `Unknown database. Use ${DATABASES.join(", ")} or "all" (lower case), or a list of them.`,
       })
       .optional()
@@ -200,9 +201,10 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       .min(0)
       .optional()
       .describe(
-        "Cut abstracts to at most this many characters, at a word boundary, ending in … and abstractTruncated true; 0 " +
-          "leaves them out. Default: whole abstracts. A page of 10 full abstracts is roughly 20,000-30,000 characters " +
-          "(600 halves it), so set one when searching several databases. literature_fetch returns the whole abstract.",
+        "Cut abstracts to at most this many characters, at a word boundary (mid-word if the first word is too long), " +
+          "ending in … and abstractTruncated true; 0 leaves them out. Default: whole abstracts. A page of 10 full " +
+          "abstracts is roughly 20,000-30,000 characters (600 halves it), so set one when searching several databases. " +
+          "literature_fetch returns the whole abstract.",
       ),
     page: z
       .number()
@@ -259,8 +261,8 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       .string()
       .optional()
       .describe(
-        'Content language hint (ISO 639-1). pubmed and europepmc ignore it; on chinaxiv, "ru" searches the Russian ' +
-          'collection (same as database "russiarxiv").',
+        'Content language (ISO 639-1; others are refused). Only "ru" acts: chinaxiv then searches the Russian ' +
+          'collection (same as database "russiarxiv"). Other codes warn; on pubmed and europepmc use a [la] tag in the query.',
       ),
   };
 
@@ -359,7 +361,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
     id: z
       .string()
       .describe(
-        "A literature_search result's id: a PMID, a PMCID (PMC…, a record's pmcid), an id of Europe PMC " +
+        "A literature_search result's id: a PMID (or PMID:…, MED:…), a PMCID (PMC…, a record's pmcid), an id of Europe PMC " +
           "(PPR…, CBA:… with its prefix, IND…) or a chinaxiv or russiarxiv id (chinaxiv-…, ru-…). Each works alone; doi is for " +
           "any other id.",
       ),
@@ -367,7 +369,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
       .string()
       .optional()
       .describe(
-        "The record's doi (10.… or a https://doi.org/ link), from a search result's doi field; a url or originalUrl is " +
+        "The record's doi (10.… or a doi.org link), from a search result's doi field; a url or originalUrl is " +
           "not one. Needed only for an id outside those above. With a PMID it must be that PMID's doi: a different one is " +
           "refused. A Europe PMC id without it uses the doi of Europe PMC's record.",
       ),
