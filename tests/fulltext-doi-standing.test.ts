@@ -282,7 +282,7 @@ describe("the DOI's record that couldn't be read is said not to have been, and t
 
   it(`says that the status wasn't checked when the DOI's record outlasts ${STANDING_WAIT_MS} ms, and has it for the next call`, async () => {
     // The issue's call on a cold cache: the lookup is later than its wait, which is as it was, so the warning says so.
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const cache = new LRUBackend();
     const { client } = pubmed([]);
     let release!: (found: Article) => void;

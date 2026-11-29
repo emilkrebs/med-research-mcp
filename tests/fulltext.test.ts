@@ -1624,7 +1624,7 @@ describe("fetchFulltext — a PMCID given alone, whose record no search cached u
   });
 
   it(`waits for a lookup that doesn't answer no longer than ${STANDING_WAIT_MS} ms from the call's start, and then returns the text without a warning`, async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const europePmc = byPmcid(() => new Promise<Article[]>(() => {}));
     const call = fetchFulltext({ id: PMCID }, new LRUBackend(), fakeClient(), deps(europePmc.adapter));
     let settled = false;
@@ -1802,7 +1802,7 @@ describe("fetchFulltext — a PMID given with its DOI, whose record no cache hol
   });
 
   it(`waits for the record before it asks for a text, for it says where to look, but no longer than ${STANDING_WAIT_MS} ms`, async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
       let release!: (found: Map<string, Article>) => void;
       const { client, esummary } = pubmed(() => new Promise((resolve) => (release = resolve)));
@@ -1831,7 +1831,7 @@ describe("fetchFulltext — a PMID given with its DOI, whose record no cache hol
   });
 
   it("waits for the esummary of a PMID given alone as long as it takes, for it has no DOI without it", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     try {
       let release!: (found: Map<string, Article>) => void;
       const { client } = pubmed(() => new Promise((resolve) => (release = resolve)));

@@ -379,7 +379,7 @@ describe("a DOI given with an id that names no record is looked up for the artic
   });
 
   it(`leaves out a lookup that outlasts ${STANDING_WAIT_MS} ms from the call's start, and has it for the next call`, async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const { client } = pubmed([]);
     const deps = pdf();
     const cache = new LRUBackend();
