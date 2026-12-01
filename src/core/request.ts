@@ -128,3 +128,12 @@ export async function requestWithRetries(url: string, options: RequestOptions): 
     transient += 1;
   }
 }
+
+/** The JSON in a response body. Throws PARSE_FAILURE, with the parser's message, for a body that isn't JSON; `from` names the answer in the message the parser gives none for. */
+export function parseJson<T>(body: string, from: string): T {
+  try {
+    return JSON.parse(body) as T;
+  } catch (err) {
+    throw errors.parseFailure(err instanceof Error ? err.message : `invalid JSON from ${from}`);
+  }
+}

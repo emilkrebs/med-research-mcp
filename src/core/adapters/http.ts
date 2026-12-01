@@ -10,8 +10,7 @@
  * are tested elsewhere in the library.
  */
 
-import { errors } from "../errors.js";
-import { requestWithRetries } from "../request.js";
+import { parseJson, requestWithRetries } from "../request.js";
 import { USER_AGENT } from "../version.js";
 
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -44,12 +43,7 @@ export function defaultHttp(options: HttpOptions = {}): AdapterHttp {
 
   return {
     async json<T>(url: string): Promise<T> {
-      const body = await request(url, "application/json");
-      try {
-        return JSON.parse(body) as T;
-      } catch (err) {
-        throw errors.parseFailure(err instanceof Error ? err.message : "invalid JSON from upstream");
-      }
+      return parseJson<T>(await request(url, "application/json"), "upstream");
     },
     text(url: string): Promise<string> {
       return request(url, "text/html,application/xhtml+xml,*/*");
