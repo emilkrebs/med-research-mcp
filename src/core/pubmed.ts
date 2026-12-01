@@ -12,7 +12,9 @@ import type { Cache } from "./cache.js";
 import { LRUBackend } from "./cache.js";
 import { errors } from "./errors.js";
 import { firstPublished, pageWindow } from "./adapters/util.js";
+import { joinList, quote } from "./prose.js";
 import { requestWithRetries } from "./request.js";
+import { HOUR_MS, MINUTE_MS, SECOND_MS, sleep } from "./time.js";
 import { xmlToText } from "./text.js";
 import { contactEmail, envSetting, PROJECT_TOOL, USER_AGENT } from "./version.js";
 import { classifyArticle, designPublicationTypes, excludedPublicationTypes, filteredPageWarning, filterWarnings, noAnimalStudiesWarning } from "./grader.js";
@@ -50,7 +52,7 @@ const SPACING_MARGIN = 1.2;
  * identical requests: five identical searches returned five different top-20 lists
  * (2026-10-20), so within this window the same search returns the same papers.
  */
-const DEFAULT_SEARCH_TTL_MS = 60 * 60 * 1000;
+const DEFAULT_SEARCH_TTL_MS = HOUR_MS;
 /**
  * The fewest PMIDs taken from each of PubMed's two date orders for `sort: "date"` (see
  * {@link NcbiClient.newest}). The pool grows from it by doubling, so a walk through the pages pools
@@ -76,7 +78,7 @@ const CAP_WARNING =
 /** PMIDs per esummary request, so that its GET URL stays short. */
 const ESUMMARY_BATCH = 200;
 /** How long a date search's summaries wait for the esummary of the PMIDs it returned. */
-const POOLED_SUMMARY_TTL_MS = 10 * 60 * 1000;
+const POOLED_SUMMARY_TTL_MS = 10 * MINUTE_MS;
 
 export interface NcbiConfig {
   /**
@@ -102,8 +104,6 @@ export interface NcbiConfig {
   searchTtlMs?: number;
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
 /**
  * Serializes requests and spaces them to respect NCBI's rate limit. A task runs
  * once every earlier one has finished and calls `pace()` before each request it
@@ -116,7 +116,7 @@ class RateLimiter {
   private readonly gapMs: number;
 
   constructor(reqPerSec: number) {
-    this.gapMs = (1000 / reqPerSec) * SPACING_MARGIN;
+    this.gapMs = (SECOND_MS / reqPerSec) * SPACING_MARGIN;
   }
 
   run<T>(task: (pace: () => Promise<void>) => Promise<T>): Promise<T> {
@@ -247,12 +247,6 @@ interface UnknownTerms {
   asWords: string[];
 }
 
-/** `"a"`, `"a" and "b"`, `"a", "b" and "c"`. */
-function quotedList(terms: string[], joiner = "and"): string {
-  const quoted = terms.map((t) => `"${t}"`);
-  return quoted.length < 2 ? quoted.join("") : `${quoted.slice(0, -1).join(", ")} ${joiner} ${quoted.at(-1)}`;
-}
-
 /** The strings of a list esearch returned, which may be absent, one string or an array. */
 function termList(value: unknown): string[] {
   return toArray(value as string[] | undefined).filter((t): t is string => typeof t === "string" && t.trim() !== "");
@@ -304,12 +298,12 @@ function unknownWarning(unknown: UnknownTerms | undefined, count: number): strin
   const sentences: string[] = [];
   if (ignored.length > 0) {
     const them = ignored.length > 1 ? "them" : "it";
-    sentences.push(`PubMed ignored ${quotedList(ignored)}: no record contains ${them}, so it searched without ${them}.`);
+    sentences.push(`PubMed ignored ${joinList(ignored.map(quote))}: no record contains ${them}, so it searched without ${them}.`);
   }
   if (asWords.length > 0) {
-    sentences.push(`PubMed has no phrase ${quotedList(asWords, "or")}, so it searched the words separately: a record need not hold them together.`);
+    sentences.push(`PubMed has no phrase ${joinList(asWords.map(quote), "or")}, so it searched the words separately: a record need not hold them together.`);
   }
-  if (blocking.length > 0 && count === 0) sentences.push(`No PubMed record contains ${quotedList(blocking, "or")}.`);
+  if (blocking.length > 0 && count === 0) sentences.push(`No PubMed record contains ${joinList(blocking.map(quote), "or")}.`);
   return sentences.length > 0 ? sentences.join(" ") : undefined;
 }
 

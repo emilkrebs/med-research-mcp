@@ -17,6 +17,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer as createNodeHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { NcbiClient, UnpaywallClient, type Cache } from "../core/index.js";
+import { HOUR_MS } from "../core/time.js";
 import { buildCache, contactEmailWarning, createServer, packageVersion } from "../mcp/server.js";
 import { handleMcpPost } from "./handler.js";
 import { anonymizeIp, clientIp, ConcurrencyLimiter, TokenBucketLimiter } from "./limits.js";
@@ -25,7 +26,7 @@ const MCP_PATH = "/mcp";
 const HEALTH_PATH = "/health";
 /** Waiting slots beyond maxConcurrency before the server answers 503. */
 const MAX_QUEUE = 100;
-const VACUUM_INTERVAL_MS = 3_600_000;
+const VACUUM_INTERVAL_MS = HOUR_MS;
 
 export interface HttpConfig {
   port: number;
@@ -140,7 +141,7 @@ export function createHttpServer(deps: HttpServerDeps): Server {
   const rateLimiter = new TokenBucketLimiter(config.ratePerMin, config.burst);
   const concurrency = new ConcurrencyLimiter(config.maxConcurrency, MAX_QUEUE);
   // Idle-token sweep so a busy public endpoint doesn't grow the bucket map forever.
-  const sweep = setInterval(() => rateLimiter.sweep(), 3_600_000);
+  const sweep = setInterval(() => rateLimiter.sweep(), HOUR_MS);
   sweep.unref();
 
   const server = createNodeHttpServer((req, res) => {

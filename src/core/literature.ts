@@ -38,7 +38,9 @@ import type { EmptyReason } from "./adapters/types.js";
 import { doiKey, firstPublished, hasEuropePmcSyntax, isIso639_1, isoDateBound, isPmidRecord, MAX_PAGED_RECORDS, normalizeLanguage, pageWindow, unquotedHyphenNames } from "./adapters/util.js";
 import { LRUBackend, type Cache } from "./cache.js";
 import { errors, isMedResearchError } from "./errors.js";
+import { joinList, quote } from "./prose.js";
 import { withDeadline } from "./request.js";
+import { MINUTE_MS } from "./time.js";
 import { classifyArticle, designPublicationTypes, filteredPageWarning, filterWarnings, mergeDuplicate, noAnimalStudiesWarning, rankKey } from "./grader.js";
 import type {
   Article,
@@ -172,11 +174,6 @@ function describeRange({ from, to }: DateRange): string {
   return from && to ? `${from} to ${to}` : from ? `from ${from}` : `up to ${to}`;
 }
 
-/** "A", "A and B", "A, B and C". */
-function nameList(names: string[]): string {
-  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-}
-
 /** A letter of a CJK script (Han, Hiragana, Katakana, Hangul) or of Cyrillic. */
 const NON_ENGLISH_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Cyrillic}]/u;
 
@@ -190,7 +187,7 @@ function englishOnlyFor(query: string, adapters: DatabaseAdapter[]): DatabaseAda
 
 /** The warning for a query in a CJK or Cyrillic script, searched in databases that read English only. */
 function englishOnlyWarning(adapters: DatabaseAdapter[]): string {
-  const names = nameList(adapters.map((a) => shortName(a.name)));
+  const names = joinList(adapters.map((a) => shortName(a.name)));
   return (
     `The query holds CJK or Cyrillic letters, but ${names} ${adapters.length > 1 ? "are" : "is"} searched in English: ChinaRxiv ` +
     `matches a query against its English machine translation, so the query finds little or nothing there. ` +
@@ -201,7 +198,7 @@ function englishOnlyWarning(adapters: DatabaseAdapter[]): string {
 /** One warning for several databases that report the same empty-result reason (see {@link EmptyReason}). */
 const SHARED_EMPTY_WARNING: Record<EmptyReason, (names: string[]) => string> = {
   "every-word": (names) =>
-    `${nameList(names)} matched nothing: they return only records containing every word of the query and treat ` +
+    `${joinList(names)} matched nothing: they return only records containing every word of the query and treat ` +
     `AND/OR as words. Try one or two key words.`,
 };
 
@@ -236,12 +233,12 @@ function inflatedTotalWarning(query: string, results: { adapter: DatabaseAdapter
     pubmed.count === 0
       ? `Europe PMC found ${n(europePmc.count)} records where PubMed found none`
       : `Europe PMC found ${n(europePmc.count)} records, ${n(Math.round(europePmc.count / pubmed.count))} times PubMed's ${n(pubmed.count)}`;
-  const quotedNames = nameList(names.map((name) => `"${name}"`));
+  const quotedNames = joinList(names.map(quote));
   return names.length === 1
     ? `${found}, and the query has a name with a hyphen that is not quoted (${names[0]}). Europe PMC searches the full text and reads the ` +
-        `hyphen as a space, so it counts every record holding ${nameList(names[0]!.split("-").map((part) => `"${part}"`))}, not only those ` +
+        `hyphen as a space, so it counts every record holding ${joinList(names[0]!.split("-").map(quote))}, not only those ` +
         `that name ${names[0]}. Quote it to search the name as a phrase: ${quotedNames}.`
-    : `${found}, and the query has names with a hyphen that are not quoted (${nameList(names)}). Europe PMC searches the full text and ` +
+    : `${found}, and the query has names with a hyphen that are not quoted (${joinList(names)}). Europe PMC searches the full text and ` +
         `reads a hyphen as a space, so it counts every record holding the parts of a name, not only those that name it. Quote them ` +
         `to search the names as phrases: ${quotedNames}.`;
 }
@@ -277,7 +274,6 @@ const PROBE_MAX_WORDS = 5;
 const PROBE_TIME_MS = 10_000;
 /** The share of a database's request allowance that probes may use, so that the caller's own searches keep the rest. */
 const PROBE_SHARE = 1 / 3;
-const MINUTE_MS = 60_000;
 
 /**
  * The request allowance of a database whose adapter doesn't pace its own requests (the NCBI client does: pubmed.ts),
@@ -397,13 +393,13 @@ function shortName(name: string): string {
  * them, says which codes those that read any do apply, and where one filters through the query instead.
  */
 function languageWarning(language: string, unapplied: DatabaseAdapter[]): string {
-  const names = (list: DatabaseAdapter[]): string => nameList(list.map((a) => shortName(a.name)));
+  const names = (list: DatabaseAdapter[]): string => joinList(list.map((a) => shortName(a.name)));
   const partial = unapplied.filter((a) => a.languages?.length);
   const none = unapplied.filter((a) => !a.languages?.length);
   const applies = [...new Set(partial.flatMap((a) => a.languages!))].map((code) => JSON.stringify(code));
   return (
     `language ${JSON.stringify(language)} was not applied to ${names(unapplied)}.` +
-    (partial.length > 0 ? ` ${names(partial)} ${partial.length > 1 ? "apply" : "applies"} only ${nameList(applies)}.` : "") +
+    (partial.length > 0 ? ` ${names(partial)} ${partial.length > 1 ? "apply" : "applies"} only ${joinList(applies)}.` : "") +
     (none.length > 0 ? ` To filter ${names(none)} by language, add a language tag to the query, as in ger[la] for German.` : "")
   );
 }
@@ -430,11 +426,11 @@ function describeProbes(words: string[], outcomes: ProbeOutcome[], input: Search
     ...(dateRange?.from || dateRange?.to ? [`dateRange ${describeRange(dateRange)}`] : []),
     ...(designFilter ? ["the studyTypes/minDesignTier filter"] : []),
   ];
-  const inLimits = within.length > 0 ? ` within ${nameList(within)}` : "";
+  const inLimits = within.length > 0 ? ` within ${joinList(within)}` : "";
 
   if (findings.length > 0) {
     const clauses = findings.map(({ word, hits }, i) => {
-      const where = nameList(hits.map((h, j) => records(h.count, i === 0 && j === 0, h.adapter.name)));
+      const where = joinList(hits.map((h, j) => records(h.count, i === 0 && j === 0, h.adapter.name)));
       return i === 0 ? `Without "${word}" the query matches ${where}` : `without "${word}", ${where}`;
     });
     return `${clauses.join("; ")}${inLimits}.`;
@@ -442,7 +438,7 @@ function describeProbes(words: string[], outcomes: ProbeOutcome[], input: Search
   if (designFilter || outcomes.length === 0 || outcomes.some(({ counts }) => counts.some((c) => c === undefined))) return undefined;
   const ranged = Boolean(dateRange?.from || dateRange?.to);
   return (
-    `Leaving out any one word still matches nothing in ${nameList(outcomes.map((o) => shortName(o.adapter.name)))}${inLimits}, ` +
+    `Leaving out any one word still matches nothing in ${joinList(outcomes.map((o) => shortName(o.adapter.name)))}${inLimits}, ` +
     `so two or more words are too specific together${ranged ? ", or the dateRange is too narrow" : ""}. ` +
     `This is not evidence of absence: try fewer, more general keywords${ranged ? ", or no dateRange" : ""}.`
   );

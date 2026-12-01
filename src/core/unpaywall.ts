@@ -9,11 +9,12 @@
  */
 
 import { LRUCache } from "lru-cache";
+import { DAY_MS } from "./time.js";
 import { contactEmail, envSetting, PROJECT_CONTACT_EMAIL, PROJECT_TOOL, USER_AGENT } from "./version.js";
 
 const UNPAYWALL_BASE = "https://api.unpaywall.org/v2";
 /** How long an answer is reused: a DOI's open-access copies change over weeks, not minutes. */
-const DEFAULT_ANSWER_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_ANSWER_TTL_MS = DAY_MS;
 
 /** A single open-access location as reported by Unpaywall. */
 interface OaLocation {

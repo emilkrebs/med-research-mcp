@@ -21,6 +21,7 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { errors, isMedResearchError, type ResearchApiException } from "./errors.js";
+import { SECOND_MS, sleep } from "./time.js";
 
 /** 429s retried, after the server's Retry-After, before RATE_LIMIT reaches the caller. */
 const RATE_LIMIT_RETRIES = 2;
@@ -59,8 +60,6 @@ export interface RequestOptions {
   beforeAttempt?: () => Promise<void>;
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
-
 /**
  * GET a URL and return the body of the successful response. Throws RATE_LIMIT for a 429 its
  * retries don't clear, TIMEOUT when the call's deadline cuts an attempt short or leaves no time to send
@@ -97,10 +96,10 @@ export async function requestWithRetries(url: string, options: RequestOptions): 
         const retryAfter = Number(res.headers.get("retry-after")) || 1;
         await res.body?.cancel();
         failure = errors.rateLimit(retryAfter, options.source);
-        const late = Date.now() + retryAfter * 1000 + MIN_ATTEMPT_MS > Math.min(retryDeadline, deadline);
+        const late = Date.now() + retryAfter * SECOND_MS + MIN_ATTEMPT_MS > Math.min(retryDeadline, deadline);
         if (rateLimited >= RATE_LIMIT_RETRIES || retryAfter > MAX_RETRY_WAIT_S || late) throw failure;
         rateLimited += 1;
-        await sleep(retryAfter * 1000);
+        await sleep(retryAfter * SECOND_MS);
         continue;
       }
       // Read within the timeout, so that a body that stalls or breaks off is retried too.

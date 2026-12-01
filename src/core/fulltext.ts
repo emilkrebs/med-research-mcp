@@ -84,6 +84,7 @@ import { classifyDesign } from "./grader.js";
 import { cleanPdfText } from "./pdf-text.js";
 import { BlockedUrlError, fetchPublic } from "./public-fetch.js";
 import { NcbiClient } from "./pubmed.js";
+import { MINUTE_MS } from "./time.js";
 import type { Article, CorrectionType, FulltextInput, FulltextOutput, FulltextSource, RecordFlag } from "./types.js";
 import { UnpaywallClient } from "./unpaywall.js";
 import type { UnpaywallLookup } from "./unpaywall.js";
@@ -136,7 +137,7 @@ const OPEN_ACCESS_SOURCES: ReadonlySet<string> = new Set(["europepmc", "unpaywal
  * lookup that failed can answer, a publisher that answered can refuse. Such a text never enters
  * the {@link Cache}, which can outlive the session; this store dies with the process.
  */
-const READING_TTL_MS = 30 * 60 * 1000;
+const READING_TTL_MS = 30 * MINUTE_MS;
 /**
  * The most characters of text kept in memory while read, per cache: about 20 MB, a hundred or more
  * articles. The hosted server shares one cache between its users, so a small store would let other
@@ -863,7 +864,7 @@ async function lookUpRecord(
 const doiSummaryKey = (doi: string): string => ownSummaryKey(`doi:${doi.toLowerCase()}`);
 
 /** How long the answer "Europe PMC has no record of this DOI" is remembered, so that repeated calls don't repeat the search. */
-const DOI_MISS_TTL_MS = 10 * 60 * 1000;
+const DOI_MISS_TTL_MS = 10 * MINUTE_MS;
 /** The DOIs Europe PMC had no record of, per cache, in memory only: a miss is no record to keep for the next process. */
 const doiMisses = new WeakMap<Cache, LRUCache<string, true>>();
 

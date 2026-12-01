@@ -10,6 +10,7 @@
 
 import type { IncomingMessage } from "node:http";
 import { isIPv4, isIPv6 } from "node:net";
+import { HOUR_MS, MINUTE_MS } from "../core/time.js";
 
 /**
  * The client IP for rate limiting: the socket address, or — only when the
@@ -88,7 +89,7 @@ export class TokenBucketLimiter {
     const at = this.now();
     const bucket = this.buckets.get(key) ?? { tokens: this.capacity, at };
     // Continuous refill at ratePerMin tokens per minute.
-    const elapsedMin = Math.max(0, (at - bucket.at) / 60_000);
+    const elapsedMin = Math.max(0, (at - bucket.at) / MINUTE_MS);
     bucket.tokens = Math.min(this.capacity, bucket.tokens + elapsedMin * this.ratePerMin);
     bucket.at = at;
 
@@ -103,13 +104,13 @@ export class TokenBucketLimiter {
   }
 
   /** Drop idle keys so the map doesn't grow without bound on a public endpoint. */
-  sweep(olderThanMs = 3_600_000): void {
+  sweep(olderThanMs = HOUR_MS): void {
     const at = this.now();
     const cutoff = at - olderThanMs;
     for (const [key, bucket] of this.buckets) {
       if (bucket.at >= cutoff) continue;
       // Stored tokens are only refilled on take(), so project the refill before deciding.
-      const refilled = bucket.tokens + ((at - bucket.at) / 60_000) * this.ratePerMin;
+      const refilled = bucket.tokens + ((at - bucket.at) / MINUTE_MS) * this.ratePerMin;
       if (refilled >= this.capacity) this.buckets.delete(key);
     }
   }

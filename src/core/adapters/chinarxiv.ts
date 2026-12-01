@@ -96,6 +96,7 @@ import { cleanAuthors, cleanDoi, first, isoDateBound, normalizeLanguage, pageWin
 import type { Cache } from "../cache.js";
 import { errors, isMedResearchError } from "../errors.js";
 import { withDeadline } from "../request.js";
+import { HOUR_MS, MINUTE_MS } from "../time.js";
 import type { Article, SearchInput } from "../types.js";
 import { envSetting } from "../version.js";
 
@@ -106,9 +107,9 @@ const CURSOR_MEMO_TTL_MS = 60 * 60 * 1000;
 /** Bound on the complete-record memo, like the base class's search memo. */
 const FULL_CAP = 1000;
 /** How long the journal titles are kept: the endpoint says `cache-control: public, max-age=3600`. */
-const TITLES_TTL_MS = 60 * 60 * 1000;
+const TITLES_TTL_MS = HOUR_MS;
 /** How long after a failed or empty request the titles are not asked for again. */
-const TITLES_RETRY_MS = 60 * 1000;
+const TITLES_RETRY_MS = MINUTE_MS;
 /**
  * The longest a search waits for the titles, which only improve a name it can write without them. The request's own
  * deadline (a little over the shortest attempt the HTTP seam sends, so it makes one attempt and no retry) ends it; the

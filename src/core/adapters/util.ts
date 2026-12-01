@@ -3,6 +3,8 @@
  * so parsers can be unit-tested in isolation.
  */
 
+import { joinList } from "../prose.js";
+
 export const MAX_RESULTS_CAP = 50;
 
 /** The most records of one search reachable by paging, per database (PubMed itself serves 9,999). */
@@ -524,9 +526,6 @@ const MAX_TAG_WARNINGS = 5;
 /** A quoted phrase or a group, or else the words, as the phrase they would be, for a warning. */
 const asPhrase = (term: string): string => (term.startsWith('"') || term.startsWith("(") ? term : `"${term}"`);
 
-/** "A", "A and B", "A, B and C". */
-const andList = (items: string[]): string => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
-
 /**
  * Whether Europe PMC reads a suggested way of writing a tag in full: nothing in it is removed. Every rewrite a warning
  * suggests passes this, so that the advice never leads to another warning.
@@ -630,8 +629,8 @@ function droppedTagWarning({ tag, name, cause, term, lead }: DroppedTag): string
       const reasons: Record<string, string> = {
         au: "it is read only after a surname with up to two initials, not quoted (Kreider R[au])",
         ta: "it is read only for a quoted journal name or one word, and not for an ISSN",
-        pt: `it is read only for the publication types ${andList([...PUBLICATION_TYPES.values()])}`,
-        la: `it is read only for ${andList([...LANGUAGES.keys()].filter((k) => k.length > 3).map((k) => k[0]!.toUpperCase() + k.slice(1)))}`,
+        pt: `it is read only for the publication types ${joinList([...PUBLICATION_TYPES.values()])}`,
+        la: `it is read only for ${joinList([...LANGUAGES.keys()].filter((k) => k.length > 3).map((k) => k[0]!.toUpperCase() + k.slice(1)))}`,
         dp: "it is read only for a year, a month or a range of them (2024, 2024/03, 2019:2021); use the dateRange parameter for a day",
         pmid: "it is read only for a PMID, a number of up to 10 digits",
       };

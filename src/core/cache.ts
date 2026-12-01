@@ -14,10 +14,11 @@
 import { createRequire } from "node:module";
 import { LRUCache } from "lru-cache";
 import type SqliteDatabase from "better-sqlite3";
+import { DAY_MS } from "./time.js";
 import type { FulltextData, Article } from "./types.js";
 
 /** Full texts expire after 30 days — the paper is stable but resolved OA URLs rot. */
-export const FULLTEXT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const FULLTEXT_TTL_MS = 30 * DAY_MS;
 
 /**
  * Summaries expire after 7 days. Abstracts don't change, but a summary's
@@ -25,7 +26,7 @@ export const FULLTEXT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
  * and retractions, expressions of concern and errata can arrive at any time.
  * A cached summary must not hide a retraction for long.
  */
-export const SUMMARY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const SUMMARY_TTL_MS = 7 * DAY_MS;
 
 /**
  * Where the library keeps what it fetched. What it stores changes between versions (see
