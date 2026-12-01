@@ -4,11 +4,11 @@ import {
   classifyDesign,
   DESIGN_TIER,
   designPublicationTypes,
-  mergeDuplicate,
   rankKey,
   unassignedStudyTypes,
   unratedExcludedWarning,
 } from "../src/core/grader";
+import { mergeDuplicate } from "../src/core/search/dedupe";
 import { STUDY_TYPES } from "../src/core/types";
 import type { Correction, NcbiArticle } from "../src/core/types";
 

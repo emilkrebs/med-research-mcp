@@ -41,11 +41,11 @@ import { isIso639_1, normalizeLanguage } from "./adapters/language.js";
 import { MAX_PAGED_RECORDS, pageWindow } from "./adapters/paging.js";
 import { LRUBackend, type Cache } from "./cache.js";
 import { errors, isMedResearchError } from "./errors.js";
-import { doiKey, isPmidRecord } from "./ids.js";
 import { joinList, quote } from "./prose.js";
 import { withDeadline } from "./request.js";
 import { MINUTE_MS } from "./time.js";
-import { classifyArticle, designPublicationTypes, filteredPageWarning, filterWarnings, mergeDuplicate, noAnimalStudiesWarning, rankKey } from "./grader.js";
+import { classifyArticle, designPublicationTypes, filteredPageWarning, filterWarnings, noAnimalStudiesWarning, rankKey } from "./grader.js";
+import { dedupeRecords } from "./search/dedupe.js";
 import type {
   Article,
   DateRange,
@@ -116,50 +116,6 @@ function validateSearch(input: SearchInput): void {
     if (value && !parsed) throw errors.invalidInput(`${JSON.stringify(value)} is not a date. Use YYYY-MM-DD, YYYY-MM or YYYY.`);
   }
   if (start && end && start > end) throw errors.invalidInput(`dateRange.from (${from}) is after dateRange.to (${to}).`);
-}
-
-/**
- * The keys under which a record is merged with its other copies: its DOI and, when its id is a PMID, that PMID
- * (PubMed and Europe PMC's MEDLINE records of one paper share it, DOI or not, and one copy may lack the DOI the other
- * has). Any other id counts only for the same database, and only without a DOI, so a DOI-less record that a database
- * returned twice (the chinaxiv adapter with language "ru" and the russiarxiv adapter search the same corpus) is one.
- */
-function mergeKeys(article: GradedArticle): string[] {
-  const doi = doiKey(article.doi);
-  const pmid = isPmidRecord(article);
-  const keys: string[] = [];
-  if (doi) keys.push(`doi:${doi}`);
-  if (pmid) keys.push(`pmid:${article.id}`);
-  if (!doi && !pmid) keys.push(`id:${article.database ?? "pubmed"}:${article.id}`);
-  return keys;
-}
-
-/**
- * Keep one article per paper: copies that share a DOI or a PMID are one, also through a third copy that has both (see
- * {@link mergeKeys}, and {@link mergeDuplicate}: the flags and links of the other copies are kept with the one that
- * is). The merged copy takes the place of the first. A preprint and its journal article have different DOIs and PMIDs
- * and stay two records, linked by their `corrections`. Records of different databases whose ids are not PMIDs are
- * never merged without a DOI.
- */
-function dedupeRecords(articles: GradedArticle[]): GradedArticle[] {
-  // Union-find over positions, the lower one the root, so that a group sits where its first copy was.
-  const root = articles.map((_, i) => i);
-  const find = (i: number): number => (root[i] === i ? i : (root[i] = find(root[i]!)));
-  const owner = new Map<string, number>();
-  articles.forEach((article, i) => {
-    for (const key of mergeKeys(article)) {
-      const seen = owner.get(key);
-      if (seen === undefined) owner.set(key, i);
-      else root[Math.max(find(seen), find(i))] = Math.min(find(seen), find(i));
-    }
-  });
-  // Map iteration keeps first-seen order: a group's first copy is its root, so the group takes its place.
-  const byRoot = new Map<number, GradedArticle>();
-  articles.forEach((article, i) => {
-    const existing = byRoot.get(find(i));
-    byRoot.set(find(i), existing ? mergeDuplicate(existing, article) : article);
-  });
-  return [...byRoot.values()];
 }
 
 /** The filters a caller gave, for the result to echo; undefined when there are none (an empty dateRange or studyTypes is none). */

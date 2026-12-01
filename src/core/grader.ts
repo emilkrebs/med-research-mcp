@@ -87,8 +87,7 @@
  *   J Med Libr Assoc 2025. doi:10.5195/jmla.2025.1972. PMID 39975499.
  */
 
-import { RECORD_FLAGS } from "./types.js";
-import type { Article, Correction, GradedArticle, RecordFlag, StudyType } from "./types.js";
+import type { Article, GradedArticle, RecordFlag, StudyType } from "./types.js";
 
 type Design = Exclude<StudyType, "unknown">;
 
@@ -220,11 +219,8 @@ const RETRACTED_TITLE_RE = /^\s*(?:\[retracted\]|retracted(?:\s+article)?\s*:)/i
 /** Flags that mean the record is not usable as evidence: its tier is 0. */
 const NOT_EVIDENCE: ReadonlySet<RecordFlag> = new Set(["retracted", "notice", "protocol", "editorial"]);
 
-/**
- * Flags about the paper rather than one database's record of it: a retraction indexed in one database
- * applies to every copy of the paper.
- */
-const PAPER_FLAGS: ReadonlySet<RecordFlag> = new Set(["retracted", "expression-of-concern", "corrected", "updated"]);
+/** Whether any of `flags` means the record is not usable as evidence (see {@link NOT_EVIDENCE}). */
+export const notEvidence = (flags: readonly RecordFlag[]): boolean => flags.some((f) => NOT_EVIDENCE.has(f));
 
 export interface Classification {
   studyType: StudyType;
@@ -281,6 +277,11 @@ const DESIGN_TAGS: readonly { design: Design; tags: Tag; tier: number | null }[]
   { design: "animal-study", tags: VETERINARY, tier: DESIGN_TIER["animal-study"] },
 ];
 
+/** The study types a studyTypes filter asks for; null for no filter (undefined or an empty list). */
+function wantedTypes(studyTypes?: readonly StudyType[]): ReadonlySet<StudyType> | null {
+  return studyTypes && studyTypes.length > 0 ? new Set(studyTypes) : null;
+}
+
 /**
  * Publication types a database query can require so it returns only records a
  * studyTypes / minDesignTier filter can keep: every record the filter keeps carries one
@@ -293,7 +294,7 @@ const DESIGN_TAGS: readonly { design: Design; tags: Tag; tier: number | null }[]
  */
 export function designPublicationTypes(studyTypes?: readonly StudyType[], minDesignTier?: number): string[] | null {
   const minTier = minDesignTier ?? 0;
-  const wanted = studyTypes && studyTypes.length > 0 ? new Set(studyTypes) : null;
+  const wanted = wantedTypes(studyTypes);
   // A tier above 0 drops every unrated record, `unknown` ones included.
   if (minTier <= 0 && (!wanted || wanted.has("unknown"))) return null;
   const types = DESIGN_TAGS.filter(
@@ -322,7 +323,7 @@ export function designPublicationTypes(studyTypes?: readonly StudyType[], minDes
  * gives no design), so it asks for less: see `excludedOnEuropePmc`.
  */
 export function excludedPublicationTypes(studyTypes?: readonly StudyType[], minDesignTier?: number): string[] {
-  const wanted = studyTypes && studyTypes.length > 0 ? new Set(studyTypes) : null;
+  const wanted = wantedTypes(studyTypes);
   if (!wanted || !(wanted.has("unknown") || wanted.has("clinical-trial") || wanted.has("non-randomized-trial"))) return [];
   const minTier = minDesignTier ?? 0;
   // The tag groups some wanted combination uses: their tags can't be excluded, as a record with them may be kept.
@@ -388,7 +389,7 @@ export function classifyDesign(
   if (meta.machineGeneratedAbstract) flags.push("machine-generated-abstract");
 
   let designTier: number | null = null;
-  if (flags.some((f) => NOT_EVIDENCE.has(f))) designTier = 0;
+  if (notEvidence(flags)) designTier = 0;
   else if (found) designTier = found.tier !== undefined ? found.tier : DESIGN_TIER[found.design];
   return { studyType: design ?? "unknown", designTier, flags };
 }
@@ -406,50 +407,6 @@ export function classifyArticle(article: Article): GradedArticle {
  */
 export function rankKey(article: GradedArticle): number {
   return article.designTier ?? 1.5;
-}
-
-/**
- * The links of two records of the same paper together: the first's, then the second's that it lacks. A link
- * without an id adds nothing to a record that has one of its type, as the id-less link is the same notice
- * seen from a database that doesn't hold the record. Undefined when there are none.
- */
-function mergeCorrections(kept: Correction[] | undefined, other: Correction[] | undefined): Correction[] | undefined {
-  if (!other?.length) return kept;
-  const seen = new Set((kept ?? []).map((c) => `${c.type}:${c.id ?? ""}`));
-  const held = new Set((kept ?? []).map((c) => c.type));
-  const added = other.filter((c) => {
-    const key = `${c.type}:${c.id ?? ""}`;
-    if (seen.has(key) || (!c.id && held.has(c.type))) return false;
-    seen.add(key);
-    return true;
-  });
-  return added.length > 0 ? [...(kept ?? []), ...added] : kept;
-}
-
-/**
- * Merge two records of the same paper (same DOI or PMID): keep the higher-ranked one (the first on a tie) and
- * add the other's paper-level flags and the links (`corrections`) it has that the kept one lacks, so a
- * retraction, or the published version of a preprint, known to only one database is not lost. Copies merged on
- * a PMID may differ in what they hold, so the kept one also takes the other's `doi` and `pmcid` when it has none
- * of its own (`literature_fulltext` and citations need them); a value it has is never replaced, and no other field is copied.
- */
-export function mergeDuplicate(first: GradedArticle, second: GradedArticle): GradedArticle {
-  const [kept, other] = rankKey(second) > rankKey(first) ? [second, first] : [first, second];
-  const flags = RECORD_FLAGS.filter((f) => kept.flags?.includes(f) || (PAPER_FLAGS.has(f) && other.flags?.includes(f)));
-  const corrections = mergeCorrections(kept.corrections, other.corrections);
-  const moreFlags = flags.length > (kept.flags?.length ?? 0);
-  const moreLinks = corrections !== kept.corrections;
-  const doi = !kept.doi && other.doi ? { doi: other.doi } : {};
-  const pmcid = !kept.pmcid && other.pmcid ? { pmcid: other.pmcid } : {};
-  const moreIds = Object.keys(doi).length + Object.keys(pmcid).length > 0;
-  if (!moreFlags && !moreLinks && !moreIds) return kept;
-  return {
-    ...kept,
-    ...doi,
-    ...pmcid,
-    ...(moreFlags ? { flags, ...(flags.some((f) => NOT_EVIDENCE.has(f)) ? { designTier: 0 } : {}) } : {}),
-    ...(moreLinks ? { corrections } : {}),
-  };
 }
 
 /**
@@ -488,6 +445,17 @@ export function filterWarnings(studyTypes?: readonly StudyType[], minDesignTier?
   const unrated = unratedExcludedWarning(studyTypes, minDesignTier);
   if (unrated) warnings.push(unrated);
   return warnings;
+}
+
+/**
+ * Whether a graded record passes the studyTypes / minDesignTier filter: a tier of at least `minDesignTier` (an unrated record
+ * counts as 0) and, when `studyTypes` lists any, one of them. This is the exact check that the narrowed query (see
+ * {@link designPublicationTypes}) only approximates.
+ */
+export function keepsDesign(studyTypes?: readonly StudyType[], minDesignTier?: number): (article: GradedArticle) => boolean {
+  const minTier = minDesignTier ?? 0;
+  const wanted = wantedTypes(studyTypes);
+  return (article) => (article.designTier ?? 0) >= minTier && (!wanted || wanted.has(article.studyType));
 }
 
 /**
@@ -536,7 +504,7 @@ export function noAnimalStudiesWarning(
  */
 export function unratedExcludedWarning(studyTypes?: readonly StudyType[], minDesignTier?: number): string | undefined {
   if ((minDesignTier ?? 0) <= 0) return undefined;
-  const wanted = studyTypes && studyTypes.length > 0 ? new Set(studyTypes) : null;
+  const wanted = wantedTypes(studyTypes);
   const unratedWanted = !wanted || wanted.has("unknown") || DESIGN_TAGS.some((d) => d.tier === null && wanted.has(d.design));
   if (!unratedWanted) return undefined;
   return (
