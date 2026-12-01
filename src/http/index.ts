@@ -18,7 +18,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer as createNodeHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { NcbiClient, UnpaywallClient, type Cache } from "../core/index.js";
 import { HOUR_MS } from "../core/time.js";
-import { buildCache, contactEmailWarning, createServer, packageVersion } from "../mcp/server.js";
+import { buildCache, contactEmailWarning, packageVersion } from "../mcp/server.js";
+import { closeCache, onShutdownSignals } from "../mcp/shutdown.js";
 import { handleMcpPost } from "./handler.js";
 import { anonymizeIp, clientIp, ConcurrencyLimiter, TokenBucketLimiter } from "./limits.js";
 
@@ -26,6 +27,8 @@ const MCP_PATH = "/mcp";
 const HEALTH_PATH = "/health";
 /** Waiting slots beyond maxConcurrency before the server answers 503. */
 const MAX_QUEUE = 100;
+/** The Retry-After, in seconds, of that 503. */
+const QUEUE_FULL_RETRY_AFTER_S = 5;
 const VACUUM_INTERVAL_MS = HOUR_MS;
 
 export interface HttpConfig {
@@ -81,6 +84,11 @@ function sendJson(res: ServerResponse, status: number, payload: unknown, extraHe
   res.end(body);
 }
 
+/** A JSON error answer: `{ error: message }`, with `extraHeaders` after the JSON ones. */
+function sendError(res: ServerResponse, status: number, message: string, extraHeaders?: Record<string, string>): void {
+  sendJson(res, status, { error: message }, extraHeaders);
+}
+
 /** Constant-time bearer check. Both sides are hashed first so the length never leaks. */
 function tokenMatches(provided: string, expected: string): boolean {
   const a = createHash("sha256").update(provided).digest();
@@ -106,12 +114,13 @@ async function readJsonBody(req: IncomingMessage, maxBodyBytes: number): Promise
   const chunks: Buffer[] = [];
   let received = 0;
   for await (const chunk of req) {
-    received += (chunk as Buffer).length;
+    const buffer = chunk as Buffer;
+    received += buffer.length;
     if (received > maxBodyBytes) {
       req.resume(); // drain so the 413 response reaches the client
       return { ok: false, status: 413, message: `Payload Too Large: body exceeds ${maxBodyBytes} bytes` };
     }
-    chunks.push(chunk as Buffer);
+    chunks.push(buffer);
   }
 
   try {
@@ -131,17 +140,33 @@ export interface HttpServerDeps {
   config: HttpConfig;
 }
 
+/** What the request steps of one server share: its dependencies, the version /health reports, and the limiters. */
+interface RequestState {
+  deps: HttpServerDeps;
+  version: string;
+  rateLimiter: TokenBucketLimiter;
+  concurrency: ConcurrencyLimiter;
+}
+
+/** The request's path, without its query string. */
+function requestPath(req: IncomingMessage): string {
+  return req.url?.split("?")[0] ?? "/";
+}
+
 /**
  * The hosted HTTP server. `main()` wires it to env vars, startup warnings and
  * signals; tests build it with a fake cache and NCBI client on port 0.
  */
 export function createHttpServer(deps: HttpServerDeps): Server {
   const { config } = deps;
-  const version = packageVersion();
-  const rateLimiter = new TokenBucketLimiter(config.ratePerMin, config.burst);
-  const concurrency = new ConcurrencyLimiter(config.maxConcurrency, MAX_QUEUE);
+  const state: RequestState = {
+    deps,
+    version: packageVersion(),
+    rateLimiter: new TokenBucketLimiter(config.ratePerMin, config.burst),
+    concurrency: new ConcurrencyLimiter(config.maxConcurrency, MAX_QUEUE),
+  };
   // Idle-token sweep so a busy public endpoint doesn't grow the bucket map forever.
-  const sweep = setInterval(() => rateLimiter.sweep(), HOUR_MS);
+  const sweep = setInterval(() => state.rateLimiter.sweep(), HOUR_MS);
   sweep.unref();
 
   const server = createNodeHttpServer((req, res) => {
@@ -149,86 +174,103 @@ export function createHttpServer(deps: HttpServerDeps): Server {
     // Logs carry only a truncated prefix (/24, /48): a full IP is personal data.
     const ip = anonymizeIp(clientIp(req, config.trustProxy));
     // Never log bodies, query text or tool arguments — queries are medical data.
-    const path = req.url?.split("?")[0] ?? "/";
+    const path = requestPath(req);
     res.on("finish", () => {
       console.error(`[med-research-mcp] ${req.method ?? "?"} ${path} ${res.statusCode} ${Date.now() - startedAt}ms ${ip}`);
     });
 
-    void route(req, res).catch((err) => {
-      if (!res.headersSent) {
-        sendJson(res, 500, { error: "Internal Server Error" });
-      } else if (!res.writableEnded) {
-        res.end();
-      }
-      console.error("[med-research-mcp] request failed:", err);
-    });
+    void route(state, req, res).catch((err) => failRequest(res, err));
   });
-
-  async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const method = req.method ?? "GET";
-    const path = req.url?.split("?")[0] ?? "/";
-
-    if (path === HEALTH_PATH && method === "GET") {
-      sendJson(res, 200, { status: "ok", name: "med-research-mcp", version });
-      return;
-    }
-
-    if (path !== MCP_PATH) {
-      sendJson(res, 404, { error: "Not Found" });
-      return;
-    }
-
-    if (method === "OPTIONS") {
-      res.writeHead(204, CORS_HEADERS);
-      res.end();
-      return;
-    }
-
-    if (method === "GET" || method === "DELETE") {
-      sendJson(res, 405, { error: "Method Not Allowed" }, { Allow: "POST" });
-      return;
-    }
-
-    if (method !== "POST") {
-      sendJson(res, 405, { error: "Method Not Allowed" }, { Allow: "POST" });
-      return;
-    }
-
-    // Auth first: a misconfigured or missing token fails before it can spend rate-limit tokens.
-    if (config.token && !isAuthorized(req, config.token)) {
-      sendJson(res, 401, { error: "Unauthorized" }, { "WWW-Authenticate": "Bearer" });
-      return;
-    }
-
-    const limited = rateLimiter.take(clientIp(req, config.trustProxy));
-    if (!limited.allowed) {
-      sendJson(res, 429, { error: "Too Many Requests" }, { "Retry-After": String(limited.retryAfterSeconds) });
-      return;
-    }
-
-    // Read the body before taking a concurrency slot, so slow uploads can't hold slots hostage.
-    const body = await readJsonBody(req, config.maxBodyBytes);
-    if (!body.ok) {
-      sendJson(res, body.status, { error: body.message });
-      return;
-    }
-
-    const release = await concurrency.acquire();
-    if (!release) {
-      sendJson(res, 503, { error: "Service Unavailable: concurrency queue is full" }, { "Retry-After": "5" });
-      return;
-    }
-    try {
-      // The transport writes its own response headers; pre-set CORS so browsers can read the result.
-      for (const [name, value] of Object.entries(CORS_HEADERS)) res.setHeader(name, value);
-      await handleMcpPost(req, res, body.body, { cache: deps.cache, ncbi: deps.ncbi, unpaywall: deps.unpaywall, allowedHosts: config.allowedHosts });
-    } finally {
-      release();
-    }
-  }
 
   server.on("close", () => clearInterval(sweep));
   return server;
+}
+
+/** Routes one request: GET /health, the /mcp methods, and a 404 for anything else. */
+async function route(state: RequestState, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const method = req.method ?? "GET";
+  const path = requestPath(req);
+
+  if (path === HEALTH_PATH && method === "GET") {
+    sendJson(res, 200, { status: "ok", name: "med-research-mcp", version: state.version });
+  } else if (path === MCP_PATH) {
+    await routeMcp(state, req, res, method);
+  } else {
+    sendError(res, 404, "Not Found");
+  }
+}
+
+/** The methods /mcp takes: OPTIONS for a CORS preflight, POST for a JSON-RPC message, 405 for the rest. */
+async function routeMcp(state: RequestState, req: IncomingMessage, res: ServerResponse, method: string): Promise<void> {
+  if (method === "OPTIONS") {
+    res.writeHead(204, CORS_HEADERS);
+    res.end();
+  } else if (method === "POST") {
+    await postMcp(state, req, res);
+  } else {
+    sendError(res, 405, "Method Not Allowed", { Allow: "POST" });
+  }
+}
+
+/** POST /mcp: admission, then the body, then a concurrency slot, then the MCP transport. */
+async function postMcp(state: RequestState, req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const { config } = state.deps;
+  if (!admit(state, req, res)) return;
+
+  // Read the body before taking a concurrency slot, so slow uploads can't hold slots hostage.
+  const body = await readJsonBody(req, config.maxBodyBytes);
+  if (!body.ok) {
+    sendError(res, body.status, body.message);
+    return;
+  }
+
+  const release = await state.concurrency.acquire();
+  if (!release) {
+    sendError(res, 503, "Service Unavailable: concurrency queue is full", { "Retry-After": String(QUEUE_FULL_RETRY_AFTER_S) });
+    return;
+  }
+  try {
+    // The transport writes its own response headers; pre-set CORS so browsers can read the result.
+    for (const [name, value] of Object.entries(CORS_HEADERS)) res.setHeader(name, value);
+    await handleMcpPost(req, res, body.body, {
+      cache: state.deps.cache,
+      ncbi: state.deps.ncbi,
+      unpaywall: state.deps.unpaywall,
+      allowedHosts: config.allowedHosts,
+    });
+  } finally {
+    release();
+  }
+}
+
+/**
+ * Auth, then the per-IP rate limit. Returns false when it has answered the request (401 or 429), so the
+ * caller stops there.
+ */
+function admit(state: RequestState, req: IncomingMessage, res: ServerResponse): boolean {
+  const { config } = state.deps;
+  // Auth first: a misconfigured or missing token fails before it can spend rate-limit tokens.
+  if (config.token && !isAuthorized(req, config.token)) {
+    sendError(res, 401, "Unauthorized", { "WWW-Authenticate": "Bearer" });
+    return false;
+  }
+
+  const limited = state.rateLimiter.take(clientIp(req, config.trustProxy));
+  if (!limited.allowed) {
+    sendError(res, 429, "Too Many Requests", { "Retry-After": String(limited.retryAfterSeconds) });
+    return false;
+  }
+  return true;
+}
+
+/** A request whose handling threw: a 500 if nothing has been sent yet, else the response is ended as it is. The error is logged either way. */
+function failRequest(res: ServerResponse, err: unknown): void {
+  if (!res.headersSent) {
+    sendError(res, 500, "Internal Server Error");
+  } else if (!res.writableEnded) {
+    res.end();
+  }
+  console.error("[med-research-mcp] request failed:", err);
 }
 
 /**
@@ -274,21 +316,11 @@ async function main(): Promise<void> {
     console.error(`[med-research-mcp] ${signal} received — shutting down.`);
     server.close(); // stop accepting new connections
     server.closeIdleConnections();
-    // Persistent backends (SQLite) expose close(); flush the DB before exiting.
-    const maybeClose = (cache as { close?: () => void }).close;
-    if (typeof maybeClose === "function") {
-      try {
-        maybeClose.call(cache);
-      } catch (err) {
-        console.error(`[med-research-mcp] error closing cache on ${signal}:`, err);
-      }
-    }
+    closeCache(cache, signal);
     process.exit(0);
   }
 
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => shutdown(signal));
-  }
+  onShutdownSignals(shutdown);
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
