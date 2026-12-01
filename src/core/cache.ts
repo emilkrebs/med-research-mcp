@@ -28,6 +28,11 @@ export const FULLTEXT_TTL_MS = 30 * DAY_MS;
  */
 export const SUMMARY_TTL_MS = 7 * DAY_MS;
 
+/** Entries a memory backend keeps per store when no `max` is given. */
+const DEFAULT_MAX_ENTRIES = 200;
+/** The file a SQLite backend opens when no `path` is given. */
+const DEFAULT_SQLITE_PATH = "./pubmed-cache.db";
+
 /**
  * Where the library keeps what it fetched. What it stores changes between versions (see
  * {@link CACHE_FORMAT_VERSION}): a persistent implementation should keep each version's entries
@@ -64,7 +69,7 @@ export class LRUBackend implements Cache {
   private readonly abstracts: LRUCache<string, string>;
   private readonly fulltexts: LRUCache<string, FulltextData>;
 
-  constructor(max = 200) {
+  constructor(max = DEFAULT_MAX_ENTRIES) {
     this.summaries = new LRUCache({ max, ttl: SUMMARY_TTL_MS });
     this.abstracts = new LRUCache({ max });
     // The LRU's own TTL evicts stale entries; getFulltext double-checks fetchedAt
@@ -327,9 +332,9 @@ export class SQLiteBackend implements Cache {
 export function createCache(options: CacheOptions): Cache {
   switch (options.backend) {
     case "memory":
-      return new LRUBackend(options.max ?? 200);
+      return new LRUBackend(options.max ?? DEFAULT_MAX_ENTRIES);
     case "sqlite":
-      return new SQLiteBackend(options.path ?? "./pubmed-cache.db");
+      return new SQLiteBackend(options.path ?? DEFAULT_SQLITE_PATH);
     default: {
       const exhaustive: never = options.backend;
       throw new Error(`Unknown cache backend: ${String(exhaustive)}`);

@@ -12,6 +12,10 @@ import type { IncomingMessage } from "node:http";
 import { isIPv4, isIPv6 } from "node:net";
 import { HOUR_MS, MINUTE_MS } from "../core/time.js";
 
+/** What anonymizeIp keeps of an address: the first three IPv4 octets (/24) and the first three IPv6 groups (/48). */
+const IPV4_OCTETS_KEPT = 3;
+const IPV6_GROUPS_KEPT = 3;
+
 /**
  * The client IP for rate limiting: the socket address, or — only when the
  * operator has opted in with MED_RESEARCH_TRUST_PROXY=1 — the last
@@ -39,7 +43,7 @@ export function clientIp(req: IncomingMessage, trustProxy: boolean): string {
 export function anonymizeIp(ip: string): string {
   const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
   const addr = mapped ? mapped[1]! : ip;
-  if (isIPv4(addr)) return `${addr.split(".").slice(0, 3).join(".")}.0/24`;
+  if (isIPv4(addr)) return `${addr.split(".").slice(0, IPV4_OCTETS_KEPT).join(".")}.0/24`;
 
   const bare = addr.split("%")[0]!; // drop a zone id such as fe80::1%eth0
   if (!isIPv6(bare)) return "invalid";
@@ -52,7 +56,7 @@ export function anonymizeIp(ip: string): string {
     const rightWidth = right.reduce((n, g) => n + (g.includes(".") ? 2 : 1), 0);
     groups = [...left, ...Array<string>(8 - left.length - rightWidth).fill("0"), ...right];
   }
-  const prefix = groups.slice(0, 3).map((g) => Number.parseInt(g, 16).toString(16));
+  const prefix = groups.slice(0, IPV6_GROUPS_KEPT).map((g) => Number.parseInt(g, 16).toString(16));
   return `${prefix.join(":")}::/48`;
 }
 
