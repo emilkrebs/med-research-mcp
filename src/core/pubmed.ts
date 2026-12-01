@@ -11,7 +11,10 @@ import { LRUCache } from "lru-cache";
 import type { Cache } from "./cache.js";
 import { LRUBackend } from "./cache.js";
 import { errors } from "./errors.js";
-import { firstPublished, pageWindow } from "./adapters/util.js";
+import { firstPublished } from "./adapters/dates.js";
+import { pageWindow } from "./adapters/paging.js";
+import { isPmcid, isPmid } from "./ids.js";
+import { toArray } from "./json-fields.js";
 import { joinList, quote } from "./prose.js";
 import { requestWithRetries } from "./request.js";
 import { HOUR_MS, MINUTE_MS, SECOND_MS, sleep } from "./time.js";
@@ -181,7 +184,7 @@ function esummaryCorrections(references: EsummaryDoc["references"]): Correction[
     const type = ESUMMARY_REFTYPES[String(ref?.reftype ?? "").trim().toLowerCase()];
     if (!type) continue;
     const id = String(ref?.pmid ?? "").trim();
-    out.push({ type, ...(/^\d+$/.test(id) ? { id } : {}) });
+    out.push({ type, ...(isPmid(id) ? { id } : {}) });
   }
   return out;
 }
@@ -192,11 +195,6 @@ interface EfetchData {
   publicationTypes: string[];
   meshHeadings: string[];
   corrections: Correction[];
-}
-
-function toArray<T>(value: T | T[] | undefined | null): T[] {
-  if (value == null) return [];
-  return Array.isArray(value) ? value : [value];
 }
 
 /**
@@ -668,7 +666,7 @@ export class NcbiClient {
     };
     if (doc.epubdate?.trim()) article.epubDate = doc.epubdate.trim();
     if (doi) article.doi = doi;
-    if (pmcid && /^PMC\d+$/i.test(pmcid)) article.pmcid = pmcid.toUpperCase();
+    if (pmcid && isPmcid(pmcid)) article.pmcid = pmcid.toUpperCase();
     // The links, so that a record known only from esummary shows an expression of concern, and the notice's id, as one from
     // efetch does. efetch's replace them (applyEfetch), and are the ones cached.
     const corrections = esummaryCorrections(doc.references);

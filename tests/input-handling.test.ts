@@ -6,7 +6,7 @@ import { ChinaRXivAdapter } from "../src/core/adapters/chinarxiv";
 import { SovietRxivAdapter } from "../src/core/adapters/russiarxiv";
 import { EuropePmcAdapter } from "../src/core/adapters/europepmc";
 import { PubMedAdapter } from "../src/core/adapters/pubmed";
-import { isIso639_1, normalizeLanguage } from "../src/core/adapters/util";
+import { isIso639_1, normalizeLanguage } from "../src/core/adapters/language";
 import type { AdapterHttp } from "../src/core/adapters/http";
 import type { DatabaseAdapter } from "../src/core/adapters/types";
 import { LRUBackend } from "../src/core/cache";

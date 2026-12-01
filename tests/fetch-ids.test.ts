@@ -7,7 +7,7 @@ import { EuropePmcAdapter } from "../src/core/adapters/europepmc";
 import { PubMedAdapter } from "../src/core/adapters/pubmed";
 import { ChinaRXivAdapter } from "../src/core/adapters/chinarxiv";
 import { SovietRxivAdapter } from "../src/core/adapters/russiarxiv";
-import { canonicalPmid } from "../src/core/adapters/util";
+import { canonicalPmid } from "../src/core/ids";
 import type { AdapterHttp } from "../src/core/adapters/http";
 import type { DatabaseAdapter } from "../src/core/adapters/types";
 import type { NcbiArticle } from "../src/core/types";

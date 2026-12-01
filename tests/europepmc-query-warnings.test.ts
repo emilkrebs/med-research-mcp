@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { searchLiterature } from "../src/core/literature";
 import { EuropePmcAdapter } from "../src/core/adapters/europepmc";
-import { droppedTagWarnings, toEuropePmcQuery, translateForEuropePmc, unquotedHyphenNames, type DropCause } from "../src/core/adapters/util";
+import { droppedTagWarnings, toEuropePmcQuery, translateForEuropePmc, unquotedHyphenNames, type DropCause } from "../src/core/adapters/europepmc-query";
 import type { AdapterHttp } from "../src/core/adapters/http";
 import type { DatabaseAdapter } from "../src/core/adapters/types";
 import { LRUBackend } from "../src/core/cache";

@@ -3,7 +3,7 @@ import { searchLiterature } from "../src/core/literature";
 import { errors } from "../src/core/errors";
 import { LRUBackend } from "../src/core/cache";
 import type { DatabaseAdapter } from "../src/core/adapters/types";
-import { hasEuropePmcSyntax } from "../src/core/adapters/util";
+import { hasEuropePmcSyntax } from "../src/core/adapters/europepmc-query";
 
 /** A database that finds `count` records and fetches none: the totals are what the warning reads. */
 function totals(id: string, count: number | Error): DatabaseAdapter {

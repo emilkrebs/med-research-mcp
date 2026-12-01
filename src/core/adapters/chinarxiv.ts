@@ -89,12 +89,17 @@
  * words, and the record is not written to the cache, so that a transient failure isn't kept for the cache's 7 days.
  */
 
-import { LRUCache } from "lru-cache";
 import { defaultHttp, type AdapterHttp } from "./http.js";
 import { RestAdapter } from "./base.js";
-import { cleanAuthors, cleanDoi, first, isoDateBound, normalizeLanguage, pageWindow, withoutPubMedTags } from "./util.js";
+import { cleanAuthors } from "./authors.js";
+import { isoDateBound } from "./dates.js";
+import { withoutPubMedTags } from "./europepmc-query.js";
+import { normalizeLanguage } from "./language.js";
+import { CursorMemo, nearestCursor, pageWindow } from "./paging.js";
 import type { Cache } from "../cache.js";
 import { errors, isMedResearchError } from "../errors.js";
+import { cleanDoi } from "../ids.js";
+import { first } from "../json-fields.js";
 import { withDeadline } from "../request.js";
 import { HOUR_MS, MINUTE_MS } from "../time.js";
 import type { Article, SearchInput } from "../types.js";
@@ -102,8 +107,6 @@ import { envSetting } from "../version.js";
 
 const BASE = "https://chinarxiv.org/api/v1/papers";
 const PUBLICATIONS = "https://chinarxiv.org/api/v1/publications";
-const CURSOR_MEMO_MAX = 500;
-const CURSOR_MEMO_TTL_MS = 60 * 60 * 1000;
 /** Bound on the complete-record memo, like the base class's search memo. */
 const FULL_CAP = 1000;
 /** How long the journal titles are kept: the endpoint says `cache-control: public, max-age=3600`. */
@@ -117,21 +120,6 @@ const TITLES_RETRY_MS = MINUTE_MS;
  */
 const TITLES_REQUEST_MS = 2_500;
 const TITLES_WAIT_MS = 3_000;
-
-/** What earlier requests of one query learned: the cursor of each page by index, and the total. */
-interface QueryPaging {
-  cursors: Map<number, string>;
-  total?: number;
-}
-
-/** The greatest page index up to `pageIndex` with a memoized cursor (page 0 needs none). */
-function nearestPage(cursors: Map<number, string>, pageIndex: number): { index: number; cursor?: string } {
-  let best: { index: number; cursor?: string } = { index: 0 };
-  for (const [index, cursor] of cursors) {
-    if (index <= pageIndex && index > best.index) best = { index, cursor };
-  }
-  return best;
-}
 
 /** The longest abstract the search endpoint returns: a longer one is cut to 497 characters and "...". */
 const SEARCH_PREVIEW_CHARS = 500;
@@ -365,8 +353,8 @@ export abstract class ChinaRxivApiAdapter extends RestAdapter {
     return this.corpus;
   }
 
-  /** Per query and page size: a cursor encodes its page size, so those never share cursors. */
-  private readonly paging = new LRUCache<string, QueryPaging>({ max: CURSOR_MEMO_MAX, ttl: CURSOR_MEMO_TTL_MS });
+  /** Per query and page size: a cursor encodes its page size, so those never share cursors. Positions are page indexes; page 0 needs no cursor. */
+  private readonly paging = new CursorMemo();
 
   async search(input: SearchInput): Promise<{ count: number; ids: string[]; warning?: string }> {
     const { offset, size } = pageWindow(input);
@@ -379,9 +367,7 @@ export abstract class ChinaRxivApiAdapter extends RestAdapter {
     if (from) params.set("from_date", from);
     if (to) params.set("to_date", to);
     const key = params.toString();
-    let paging = this.paging.get(key);
-    if (!paging) this.paging.set(key, (paging = { cursors: new Map() }));
-    const known = paging;
+    const known = this.paging.forQuery(key);
 
     const result = (count: number, ids: string[]) =>
       count === 0 && /\S\s+\S/.test(q)
@@ -396,7 +382,7 @@ export abstract class ChinaRxivApiAdapter extends RestAdapter {
           }
         : { count, ids };
     if (pageIndex > 0 && known.total !== undefined && offset >= known.total) return result(known.total, []);
-    let { index, cursor } = nearestPage(known.cursors, pageIndex);
+    let { position: index, cursor } = nearestCursor(known.cursors, pageIndex) ?? { position: 0, cursor: undefined };
     const get = async (): Promise<PaperResponse> => {
       const withCursor = new URLSearchParams(params);
       if (cursor) withCursor.set("cursor", cursor);

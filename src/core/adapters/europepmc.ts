@@ -30,7 +30,7 @@
  * `TITLE_ABS:tirzepatide AND TITLE_ABS:apnea` 142 (2026-11-16). A query written for PubMed therefore has
  * its field tags translated, by toEuropePmcQuery: [tiab] to TITLE_ABS, [ti] TITLE, [au] AUTH, [pt] PUB_TYPE,
  * [ta] JOURNAL, [la] LANG, [dp] FIRST_PDATE, E_PDATE and P_PDATE, [pmid] EXT_ID with SRC:MED, each compared
- * with PubMed's esearch on live counts (2026-11-16; the numbers are in util.ts). TITLE_ABS lacks the author
+ * with PubMed's esearch on live counts (2026-11-16; the numbers are in europepmc-query.ts). TITLE_ABS lacks the author
  * keywords that PubMed's [tiab] covers: it finds 91-95% of PubMed's records and none PubMed lacks. [mh] is
  * removed with every other tag: Europe PMC has no MeSH field, KW holds MeSH headings and author keywords,
  * and PubMed explodes a heading ("Sleep Apnea Syndromes"[mh] 50,220 records, KW 17,963). Europe PMC's
@@ -77,19 +77,25 @@
  * NBK…, patents) are unique across sources, so they stay as-is.
  */
 
-import { LRUCache } from "lru-cache";
 import { defaultHttp, type AdapterHttp } from "./http.js";
 import { RestAdapter } from "./base.js";
 import type { AdapterSearchResult } from "./types.js";
-import { canonicalPmid, cleanDoi, droppedTagWarnings, first, isoDateBound, MAX_PAGED_RECORDS, pageWindow, publicationDateClause, splitAuthors, strArray, toIso1, translateForEuropePmc } from "./util.js";
+import { splitAuthors } from "./authors.js";
+import { isoDateBound } from "./dates.js";
+import { droppedTagWarnings, publicationDateClause, translateForEuropePmc } from "./europepmc-query.js";
+import { toIso1 } from "./language.js";
+import { CursorMemo, MAX_PAGED_RECORDS, nearestCursor, pageWindow } from "./paging.js";
 import { designPublicationTypes, excludedPublicationTypes } from "../grader.js";
+import { canonicalPmid, cleanDoi, isPmcid, isPmid } from "../ids.js";
+import { first, strArray } from "../json-fields.js";
 import { STUDY_TYPES } from "../types.js";
 import { htmlToText } from "../text.js";
 import type { Article, Correction, CorrectionType, SearchInput, StudyType } from "../types.js";
 
 const BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest/search";
-const CURSOR_MEMO_MAX = 500;
-const CURSOR_MEMO_TTL_MS = 60 * 60 * 1000;
+/** The bounds a dateRange with one end open is searched with. */
+const OPEN_DATE_FROM = "1900-01-01";
+const OPEN_DATE_TO = "3000-01-01";
 /** The most ids an `idlist` request returns. */
 const WALK_PAGE_SIZE = 1000;
 /**
@@ -163,21 +169,6 @@ function includeType(type: string): string {
   return type === "Clinical Trial" ? `(PUB_TYPE:"Clinical Trial" AND NOT PUB_TYPE:"Clinical Trial Protocol")` : `PUB_TYPE:"${type}"`;
 }
 
-/** What earlier requests of one query learned: the `cursorMark` at each position, and the hit count. */
-interface QueryPaging {
-  cursors: Map<number, string>;
-  count?: number;
-}
-
-/** The cursor at the greatest memoized position up to `offset` (position 0 is `*`). */
-function nearestCursor(cursors: Map<number, string>, offset: number): { position: number; cursor: string } {
-  let best = { position: 0, cursor: "*" };
-  for (const [position, cursor] of cursors) {
-    if (position <= offset && position > best.position) best = { position, cursor };
-  }
-  return best;
-}
-
 interface EpmcResult {
   id?: string;
   source?: string;
@@ -239,7 +230,7 @@ interface EpmcResponse {
 
 /** The id we key a record on: `SRC:id` for numeric non-PubMed ids, the raw id otherwise. */
 export function toEpmcId(source: string, id: string): string {
-  return source !== "MED" && /^\d+$/.test(id) ? `${source}:${id}` : id;
+  return source !== "MED" && isPmid(id) ? `${source}:${id}` : id;
 }
 
 /** Europe PMC query matching exactly the record behind an id produced by `toEpmcId` (any case). */
@@ -247,8 +238,8 @@ export function exactIdQuery(id: string): string {
   const prefixed = /^([A-Z]{3}):(\d+)$/i.exec(id);
   if (prefixed) return `EXT_ID:${prefixed[2]} AND SRC:${prefixed[1]!.toUpperCase()}`;
   if (/^PPR\d+$/i.test(id)) return `EXT_ID:${id.toUpperCase()} AND SRC:PPR`;
-  if (/^PMC\d+$/i.test(id)) return `PMCID:${id.toUpperCase()}`;
-  if (/^\d+$/.test(id)) return `EXT_ID:${id} AND SRC:MED`;
+  if (isPmcid(id)) return `PMCID:${id.toUpperCase()}`;
+  if (isPmid(id)) return `EXT_ID:${id} AND SRC:MED`;
   // Non-numeric ids from other sources can't collide with a PMID, so no SRC clause.
   return `EXT_ID:"${id.replace(/"/g, "")}"`;
 }
@@ -307,7 +298,7 @@ function toArticle(r: EpmcResult): Article | null {
   if (epubDate) article.epubDate = epubDate;
   if (doi) article.doi = doi;
   const pmcid = first(r.pmcid);
-  if (pmcid && /^PMC\d+$/i.test(pmcid)) article.pmcid = pmcid.toUpperCase();
+  if (pmcid && isPmcid(pmcid)) article.pmcid = pmcid.toUpperCase();
   const mesh = [r.meshHeadingList?.meshHeading ?? []].flat().map((h) => first(h?.descriptorName)).filter((m) => m != null);
   if (mesh.length > 0) article.meshHeadings = mesh;
   if (articleTypes.length > 0) article.articleTypes = articleTypes;
@@ -342,13 +333,14 @@ export class EuropePmcAdapter extends RestAdapter {
     const from = isoDateBound(input.dateRange?.from, "from");
     const to = isoDateBound(input.dateRange?.to, "to");
     // The date clause comes in parentheses from its helper (it is an OR of three fields), so it is not wrapped again.
-    if (from || to) clauses.push(publicationDateClause(from ?? "1900-01-01", to ?? "3000-01-01"));
+    if (from || to) clauses.push(publicationDateClause(from ?? OPEN_DATE_FROM, to ?? OPEN_DATE_TO));
     if (excluded.length > 0) clauses.push(`NOT (${excluded.map((t) => `PUB_TYPE:"${t}"`).join(" OR ")})`);
     // Each clause and the query are in parentheses, so that a clause filters the whole query and not just the last operand of an OR in it.
     return clauses.length > 0 ? [`(${query})`, ...clauses].join(" AND ") : query;
   }
 
-  private readonly paging = new LRUCache<string, QueryPaging>({ max: CURSOR_MEMO_MAX, ttl: CURSOR_MEMO_TTL_MS });
+  /** Per query and sort: what its earlier pages learned, so that a later page starts from the nearest `cursorMark` (positions are record offsets). */
+  private readonly paging = new CursorMemo();
 
   /**
    * The ids of the page asked for and the count of the search. A page that reaches the {@link MAX_PAGED_RECORDS}th record of
@@ -368,19 +360,17 @@ export class EuropePmcAdapter extends RestAdapter {
     const base = new URLSearchParams({ query: this.buildQuery(query, input, types, excluded), format: "json" });
     if (input.sort === "date") base.set("sort", "FIRST_PDATE_D desc");
     const key = base.toString();
-    let paging = this.paging.get(key);
-    if (!paging) this.paging.set(key, (paging = { cursors: new Map() }));
-    const known = paging;
+    const known = this.paging.forQuery(key);
 
-    if (offset > 0 && known.count !== undefined && offset >= known.count) return result(known.count, []);
-    let { position, cursor } = nearestCursor(known.cursors, offset);
+    if (offset > 0 && known.total !== undefined && offset >= known.total) return result(known.total, []);
+    let { position, cursor } = nearestCursor(known.cursors, offset) ?? { position: 0, cursor: "*" };
     const get = async (resultType: string, pageSize: number): Promise<EpmcResponse> => {
       const params = new URLSearchParams(base);
       params.set("resultType", resultType);
       params.set("pageSize", String(pageSize));
       params.set("cursorMark", cursor);
       const data = await this.http.json<EpmcResponse>(`${BASE}?${params.toString()}`);
-      if (data?.hitCount != null) known.count = Number(data.hitCount);
+      if (data?.hitCount != null) known.total = Number(data.hitCount);
       return data;
     };
     while (position < offset) {
@@ -388,8 +378,8 @@ export class EuropePmcAdapter extends RestAdapter {
       const data = await get("idlist", step);
       const got = data?.resultList?.result?.length ?? 0;
       const next = data?.nextCursorMark;
-      if (got < step || !next || next === cursor || offset >= (known.count ?? Infinity)) {
-        return result(known.count ?? 0, []);
+      if (got < step || !next || next === cursor || offset >= (known.total ?? Infinity)) {
+        return result(known.total ?? 0, []);
       }
       position += got;
       cursor = next;
@@ -412,7 +402,7 @@ export class EuropePmcAdapter extends RestAdapter {
    */
   normalizeId(id: string): string {
     const pmid = canonicalPmid(id);
-    return /^\d+$/.test(pmid) ? pmid : pmid.toUpperCase();
+    return isPmid(pmid) ? pmid : pmid.toUpperCase();
   }
 
   /**
@@ -436,6 +426,6 @@ export class EuropePmcAdapter extends RestAdapter {
     const article = parseEuropePmc(data).articles[0];
     if (!article) return null;
     // A PMCID query returns the record under its PubMed id; anything else must match.
-    return article.id.toUpperCase() === id.toUpperCase() || /^PMC\d+$/i.test(id) ? article : null;
+    return article.id.toUpperCase() === id.toUpperCase() || isPmcid(id) ? article : null;
   }
 }

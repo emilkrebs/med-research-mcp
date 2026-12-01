@@ -3,7 +3,7 @@ import { parseEuropePmc, splitPubTypes } from "../src/core/adapters/europepmc";
 import { ChinaRXivAdapter, parsePapers, readableJournal } from "../src/core/adapters/chinarxiv";
 import { SovietRxivAdapter } from "../src/core/adapters/russiarxiv";
 import type { AdapterHttp } from "../src/core/adapters/http";
-import { splitAuthors } from "../src/core/adapters/util";
+import { splitAuthors } from "../src/core/adapters/authors";
 import { LRUBackend } from "../src/core/cache";
 import { fetchFulltext as fetchFulltextWith, type FulltextDeps } from "../src/core/fulltext";
 import { classifyArticle, classifyDesign } from "../src/core/grader";

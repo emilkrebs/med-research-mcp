@@ -76,11 +76,11 @@
 
 import { LRUCache } from "lru-cache";
 import type { DatabaseAdapter } from "./adapters/types.js";
-import { canonicalPmid } from "./adapters/util.js";
 import type { Cache } from "./cache.js";
 import { LRUBackend } from "./cache.js";
 import { errors, isMedResearchError } from "./errors.js";
 import { classifyDesign } from "./grader.js";
+import { canonicalPmid, isPmid, normalizeDoi } from "./ids.js";
 import { cleanPdfText } from "./pdf-text.js";
 import { BlockedUrlError, fetchPublic } from "./public-fetch.js";
 import { NcbiClient } from "./pubmed.js";
@@ -117,7 +117,6 @@ const MIN_BODY_CHARS = 2000;
 const MAX_ABSTRACT_CHARS = 3000;
 /** Europe PMC's REST API; `<PMCID>/fullTextXML` returns an open-access article as JATS XML. */
 const EUROPE_PMC_FULLTEXT = "https://www.ebi.ac.uk/europepmc/webservices/rest/";
-const isPmid = (id: string): boolean => /^\d+$/.test(id);
 /** Ids Europe PMC's full-text API takes as they are: PMCIDs, and preprint ids (for preprints it has the text of). */
 const EUROPE_PMC_ID = /^(?:PMC|PPR)\d+$/i;
 /**
@@ -1014,7 +1013,7 @@ function standingNote(records: readonly (Article | null | undefined)[]): string 
    */
   const linked = (flag: RecordFlag, type: CorrectionType): string => {
     const ids = having(flag).flatMap((r) =>
-      (r.corrections ?? []).filter((c) => c.type === type && c.id).map((c) => `${/^\d+$/.test(c.id!) ? "pubmed" : (r.database ?? "pubmed")} ${c.id}`),
+      (r.corrections ?? []).filter((c) => c.type === type && c.id).map((c) => `${isPmid(c.id!) ? "pubmed" : (r.database ?? "pubmed")} ${c.id}`),
     );
     const unique = [...new Set(ids)];
     return unique.length > 0 ? ` Linked notice${unique.length > 1 ? "s" : ""}: ${unique.join(", ")} (literature_fetch).` : "";
@@ -1380,39 +1379,6 @@ function isArticleBody(page: PageText, knownAbstract: string | undefined): boole
   const spill = Math.max(0, (page.abstract ?? 0) - MAX_ABSTRACT_CHARS);
   const unlabeled = page.abstract === null ? (knownAbstract?.length ?? 0) : 0;
   return page.body + spill - unlabeled >= MIN_BODY_CHARS;
-}
-
-/** A link to doi.org, with or without its scheme, and with the host's usual prefixes: `https://doi.org/`, `dx.doi.org/`. */
-const DOI_LINK = /^(?:https?:\/\/)?(?:dx\.|www\.)?doi\.org\//i;
-
-/**
- * Strip a DOI link or `doi:` prefix and validate the shape; return undefined if it isn't a DOI. A link to doi.org counts
- * with or without its scheme (`doi.org/10.…`, `dx.doi.org/…`, `www.doi.org/…`), and its path is percent-decoded, so that
- * `https://doi.org/10.1371%2Fjournal.pmed.0020124` is the DOI 10.1371/journal.pmed.0020124. A bare DOI is not decoded: a
- * `%` in it is its own, and `10.1371%2Fjournal…` has no slash to be one. Any other URL (a record's `url` or
- * `originalUrl`, which a model once passed as `doi`) is no DOI and is not altered into one: it yields undefined, and
- * {@link fetchFulltext} names it when the id can't be resolved without it. A period, comma or
- * semicolon at the end is dropped: a DOI copied out of a sentence ("…journal.pmed.0020124.") carries the sentence's
- * punctuation, which makes it another DOI to doi.org ("10.1371/journal.pmed.0020124." is a 404 there, and finds no
- * record in Europe PMC's DOI search; checked 2026-11-27), so the call would end with the abstract.
- */
-function normalizeDoi(doi: string | undefined): string | undefined {
-  if (!doi) return undefined;
-  let d = doi.trim();
-  if (DOI_LINK.test(d)) {
-    d = d.replace(DOI_LINK, "");
-    try {
-      d = decodeURIComponent(d);
-    } catch {
-      // A malformed escape ("%E0%A4%A") makes no DOI.
-      return undefined;
-    }
-  }
-  d = d
-    .replace(/^doi:\s*/i, "")
-    .trim()
-    .replace(/[.,;]+$/, "");
-  return /^10\.\d{4,9}\/\S+$/.test(d) ? d : undefined;
 }
 
 const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;

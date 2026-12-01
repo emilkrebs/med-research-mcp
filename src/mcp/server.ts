@@ -143,7 +143,7 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
   // - PubMed reads that syntax as words: esearch turned TITLE:melatonin into "title"[All Fields] AND melatonin (77 hits,
   //   not 25,414 title hits) and SRC:PPR into "SRC"[All Fields] AND ("plan pract res"[Journal] OR … OR "ppr"[All Fields]),
   //   0 hits. So Europe PMC's own syntax is for a search of europepmc alone; with pubmed in it, it empties that half.
-  // - Europe PMC reads PubMed tags since toEuropePmcQuery (util.ts; the counts of each tag are in its comment). Bare words
+  // - Europe PMC reads PubMed tags since toEuropePmcQuery (europepmc-query.ts; the counts of each tag are in its comment). Bare words
   //   `tirzepatide apnea` find 1,560 records there; tirzepatide[tiab] AND apnea[tiab] is sent as TITLE_ABS:tirzepatide AND
   //   TITLE_ABS:apnea, 142 (PubMed: 144). Translated: [tiab] [ti] [au] [pt] [ta] [la] [dp] [pmid]. Removed: every other tag, [mh]
   //   among them ("Sleep Apnea Syndromes"[mh] 50,220 records in PubMed, KW:"Sleep Apnea Syndromes" 17,963: Europe PMC has no

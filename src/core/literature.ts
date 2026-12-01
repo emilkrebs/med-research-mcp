@@ -35,9 +35,13 @@
 import { adaptersFor, getAdapter, unknownDatabase, type DatabaseAdapter } from "./adapters/registry.js";
 import { chinaxivHeaders } from "./adapters/chinarxiv.js";
 import type { EmptyReason } from "./adapters/types.js";
-import { doiKey, firstPublished, hasEuropePmcSyntax, isIso639_1, isoDateBound, isPmidRecord, MAX_PAGED_RECORDS, normalizeLanguage, pageWindow, unquotedHyphenNames } from "./adapters/util.js";
+import { firstPublished, isoDateBound } from "./adapters/dates.js";
+import { hasEuropePmcSyntax, unquotedHyphenNames } from "./adapters/europepmc-query.js";
+import { isIso639_1, normalizeLanguage } from "./adapters/language.js";
+import { MAX_PAGED_RECORDS, pageWindow } from "./adapters/paging.js";
 import { LRUBackend, type Cache } from "./cache.js";
 import { errors, isMedResearchError } from "./errors.js";
+import { doiKey, isPmidRecord } from "./ids.js";
 import { joinList, quote } from "./prose.js";
 import { withDeadline } from "./request.js";
 import { MINUTE_MS } from "./time.js";

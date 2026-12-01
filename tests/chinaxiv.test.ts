@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { ChinaRXivAdapter, chinaxivHeaders, cleanChinarxivText, parsePapers } from "../src/core/adapters/chinarxiv";
 import { SovietRxivAdapter } from "../src/core/adapters/russiarxiv";
 import { defaultHttp, type AdapterHttp } from "../src/core/adapters/http";
-import { cleanAuthors } from "../src/core/adapters/util";
+import { cleanAuthors } from "../src/core/adapters/authors";
 import { LRUBackend } from "../src/core/cache";
 import { errors } from "../src/core/errors";
 import { classifyArticle } from "../src/core/grader";
