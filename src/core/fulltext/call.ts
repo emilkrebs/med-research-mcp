@@ -4,9 +4,9 @@ import type { Cache } from "../cache.js";
 import { errors, isMedResearchError } from "../errors.js";
 import { isPmid, normalizeDoi } from "../ids.js";
 import type { NcbiClient } from "../pubmed.js";
+import { within } from "../time.js";
 import type { Article, FulltextInput, FulltextOutput } from "../types.js";
-import { UnpaywallClient } from "../unpaywall.js";
-import type { UnpaywallLookup } from "../unpaywall.js";
+import { UnpaywallClient, type UnpaywallLookup } from "../unpaywall.js";
 import { envSetting } from "../version.js";
 import { type ArticleId, asEuropePmcId } from "./article-id.js";
 import { MIN_FULLTEXT_CHARS } from "./article-page.js";
@@ -22,7 +22,7 @@ import { type Reading, Readings } from "./readings.js";
 import { doiUrl, europePmcFullTextUrl, openAccessUrls, proxyUrl, safeLookup } from "./routes.js";
 import { type CachedSource, isCachedSource, isDoiRoute, type Miss, type Source, type UrlSource } from "./sources.js";
 import { standingNote, standingWarning, UNCHECKED_NOTE } from "./standing.js";
-import { STANDING_WAIT_MS, within } from "./standing-wait.js";
+import { STANDING_WAIT_MS } from "./standing-wait.js";
 import { abstractNotes, joinNotes, translationNote } from "./warning.js";
 
 /** What ChinaRxiv's failed answer (an error code of its adapter's `fetchText`) means for the warning: rate-limited, 404, or none. */

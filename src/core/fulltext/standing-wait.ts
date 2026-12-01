@@ -12,18 +12,3 @@
  * given alone waits for its esummary as long as it takes: without it there is no DOI to go on.
  */
 export const STANDING_WAIT_MS = 3_000;
-
-/**
- * The promise's value, or undefined when it fails or `ms` pass first. The promise goes on either way: whoever else
- * reads it still gets its answer, and the timer is cleared once it settles.
- */
-export function within<T>(ms: number, promise: Promise<T>): Promise<T | undefined> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(undefined), ms);
-    const settle = (value: T | undefined): void => {
-      clearTimeout(timer);
-      resolve(value);
-    };
-    promise.then(settle, () => settle(undefined));
-  });
-}

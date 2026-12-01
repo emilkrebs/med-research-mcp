@@ -49,7 +49,7 @@
  * one record for a user's request, through the documented API, and trains nothing. `use=reference`
  * ("Index, excerpt, and link back", Cloudflare's managed robots.txt documentation) states
  * a preference for what a crawler keeps and reuses, so the texts are served and not kept past
- * the process (see fulltext.ts).
+ * the process (see fulltext/readings.ts).
  *
  * The search endpoint cuts abstracts at 500 characters ("…outcome indic..."),
  * which often drops the Results of a long abstract. Search keeps those previews

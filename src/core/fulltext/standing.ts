@@ -39,8 +39,8 @@ const NOTICE_KINDS: readonly [RegExp, string][] = [
  * Whether a record shows a flag depends on what the record has. Checked 2026-11-16: PubMed's esummary for
  * PMID 33247380 has the "Retracted Publication" type and a "Retraction in" reference (to PMID 38512453), while
  * for PMID 27578231 it has no type that marks its expression of concern, only an "Expression of concern in"
- * reference (to PMID 42781840). NcbiClient.esummary reads those references as `corrections` (see ESUMMARY_REFTYPES in
- * pubmed.ts), so both show from esummary alone, with the notice's id. Europe PMC's `core` records have
+ * reference (to PMID 42781840). NcbiClient.esummary reads those references as `corrections` (see LINK_TYPES in
+ * adapters/corrections.ts), so both show from esummary alone, with the notice's id. Europe PMC's `core` records have
  * "Retracted Publication" in pubTypeList and the link, with the notice's id, in commentCorrectionList.
  */
 export function standingNote(records: readonly (Article | null | undefined)[]): string | undefined {
