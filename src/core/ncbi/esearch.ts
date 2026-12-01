@@ -1,5 +1,6 @@
 /** The esearch call of a search: the request it is made with, how its response is read, and what a page of it says. */
 
+import { NARROW_TO_REACH_REST } from "../adapters/paging.js";
 import { errors } from "../errors.js";
 import { designPublicationTypes, excludedPublicationTypes } from "../grader.js";
 import { toArray } from "../json-fields.js";
@@ -23,9 +24,7 @@ const OPEN_DATE_TO = "3000";
  * `NcbiConfig.broadThreshold` (see ./client.ts).
  */
 const BROAD_WARNING_THRESHOLD = 10_000;
-export const CAP_WARNING =
-  `PubMed serves only the first ${ESEARCH_LIMIT.toLocaleString("en-US")} records of a search: narrow the query ` +
-  `(more specific terms, a dateRange or a studyTypes filter) to reach the rest.`;
+export const CAP_WARNING = `PubMed serves only the first ${ESEARCH_LIMIT.toLocaleString("en-US")} records of a search: ${NARROW_TO_REACH_REST}`;
 
 /** What a search of PubMed asks esearch, apart from which of its PMIDs. */
 export interface EsearchPlan {

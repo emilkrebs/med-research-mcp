@@ -86,7 +86,7 @@ import { isoDateBound } from "./dates.js";
 import { publicationDateClause, translateForEuropePmc } from "./europepmc-query.js";
 import { droppedTagWarnings } from "./europepmc-query-warnings.js";
 import { toIso1 } from "./language.js";
-import { CursorMemo, MAX_PAGED_RECORDS, nearestCursor, pageWindow, type QueryPaging } from "./paging.js";
+import { CursorMemo, MAX_PAGED_RECORDS, NARROW_TO_REACH_REST, nearestCursor, pageWindow, type QueryPaging } from "./paging.js";
 import { designPublicationTypes, excludedPublicationTypes } from "../grader.js";
 import { canonicalPmid, cleanDoi, isPmcid, isPmid } from "../ids.js";
 import { first, strArray, toArray } from "../json-fields.js";
@@ -106,9 +106,7 @@ const WALK_PAGE_SIZE = 1000;
  * 10,001 to 10,010 of `diabetes metformin` (2026-11-28). The limit is {@link MAX_PAGED_RECORDS}, which `searchLiterature`
  * applies to every database.
  */
-const CAP_WARNING =
-  `Paging serves only the first ${MAX_PAGED_RECORDS.toLocaleString("en-US")} records of a Europe PMC search: narrow the query ` +
-  `(more specific terms, a dateRange or a studyTypes filter) to reach the rest.`;
+const CAP_WARNING = `Paging serves only the first ${MAX_PAGED_RECORDS.toLocaleString("en-US")} records of a Europe PMC search: ${NARROW_TO_REACH_REST}`;
 
 /**
  * Europe PMC matches `PUB_TYPE:"x"` as a run of words (any case, punctuation splitting words) in any type string of a

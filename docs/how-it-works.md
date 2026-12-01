@@ -33,7 +33,8 @@ src/core/            plain TypeScript, no MCP dependency (published as med-resea
 ├─ literature.ts     searchLiterature / fetchLiterature: fan out, classify, de-duplicate, filter, sort, cap abstracts
 ├─ search/           the parts of a search: input checks, de-duplication, warnings, zero-result probes, abstract cap
 ├─ adapters/         one file per database, plus registry.ts
-├─ pubmed.ts         NcbiClient: esearch → esummary → efetch, with a rate limiter
+├─ pubmed.ts         searchPubMed / fetchPubMed, with a cache in front of the NCBI client
+├─ ncbi/             NcbiClient: esearch → esummary → efetch, with a rate limiter
 ├─ grader.ts         study-design labels, tiers and flags
 ├─ fulltext.ts       ChinaRxiv id → ChinaRxiv, PMCID → Europe PMC, DOI → Unpaywall → proxy → doi.org → abstract
 ├─ public-fetch.ts   fetches full-text pages, refusing private addresses

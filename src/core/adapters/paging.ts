@@ -12,6 +12,9 @@ const MAX_RESULTS_CAP = 50;
 /** The most records of one search reachable by paging, per database (PubMed itself serves 9,999). */
 export const MAX_PAGED_RECORDS = 10_000;
 
+/** What the warning of a search that is cut at a record limit, PubMed's own or {@link MAX_PAGED_RECORDS}, ends with: how to reach the rest. */
+export const NARROW_TO_REACH_REST = "narrow the query (more specific terms, a dateRange or a studyTypes filter) to reach the rest.";
+
 /** The records a search asks each database for: `size` of them, from position `offset` (0-based). */
 export function pageWindow(input: { maxResults?: number; page?: number }): { offset: number; size: number } {
   const size = Math.floor(Math.min(Math.max(input.maxResults ?? DEFAULT_PAGE_SIZE, 1), MAX_RESULTS_CAP));
