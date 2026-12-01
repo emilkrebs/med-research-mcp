@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { ChinaRXivAdapter, chinaxivHeaders, cleanChinarxivText, parsePapers } from "../src/core/adapters/chinarxiv";
+import { ChinaRXivAdapter, chinaxivHeaders, parsePapers } from "../src/core/adapters/chinarxiv";
+import { cleanChinarxivText } from "../src/core/adapters/chinarxiv-text";
 import { SovietRxivAdapter } from "../src/core/adapters/russiarxiv";
 import { defaultHttp, type AdapterHttp } from "../src/core/adapters/http";
 import { cleanAuthors } from "../src/core/adapters/authors";

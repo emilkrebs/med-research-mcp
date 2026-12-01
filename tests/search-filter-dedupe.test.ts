@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { searchLiterature } from "../src/core/literature";
 import { NcbiClient, searchPubMed } from "../src/core/pubmed";
-import { EuropePmcAdapter, excludedOnEuropePmc } from "../src/core/adapters/europepmc";
+import { EuropePmcAdapter } from "../src/core/adapters/europepmc";
+import { excludedOnEuropePmc } from "../src/core/adapters/europepmc-filter";
 import type { AdapterHttp } from "../src/core/adapters/http";
 import { LRUBackend } from "../src/core/cache";
 import { classifyArticle, classifyDesign, designPublicationTypes, excludedPublicationTypes, filteredPageWarning } from "../src/core/grader";
