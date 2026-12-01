@@ -19,7 +19,7 @@ const PROBE_TIME_MS = 10_000;
 const PROBE_SHARE = 1 / 3;
 
 /**
- * The request allowance of a database whose adapter doesn't pace its own requests (the NCBI client does: pubmed.ts),
+ * The request allowance of a database whose adapter doesn't pace its own requests (the NCBI client does: ncbi/rate-limiter.ts),
  * with the group of adapters that share it, or undefined when none is known. ChinaXiv and RussiaRxiv are two
  * corpora of one API, which allows 30 requests a minute anonymously and 300 with an X-API-Email header (its OpenAPI
  * spec, https://chinarxiv.org/api/openapi.json, checked 2026-11-16); a 429 with a Retry-After over 5 s is not waited

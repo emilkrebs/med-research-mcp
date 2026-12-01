@@ -5,6 +5,7 @@ import { errors } from "../errors.js";
 import { designPublicationTypes, excludedPublicationTypes } from "../grader.js";
 import { toArray } from "../json-fields.js";
 import { parseJson } from "../request.js";
+import { formatCount } from "../prose.js";
 import type { SearchInput } from "../types.js";
 import { unknownTerms, unknownWarning, withoutPhrases, type UnknownTerms } from "./unknown-terms.js";
 
@@ -24,7 +25,7 @@ const OPEN_DATE_TO = "3000";
  * `NcbiConfig.broadThreshold` (see ./client.ts).
  */
 const BROAD_WARNING_THRESHOLD = 10_000;
-export const CAP_WARNING = `PubMed serves only the first ${ESEARCH_LIMIT.toLocaleString("en-US")} records of a search: ${NARROW_TO_REACH_REST}`;
+export const CAP_WARNING = `PubMed serves only the first ${formatCount(ESEARCH_LIMIT)} records of a search: ${NARROW_TO_REACH_REST}`;
 
 /** What a search of PubMed asks esearch, apart from which of its PMIDs. */
 export interface EsearchPlan {
@@ -93,8 +94,8 @@ export function pageWarning(
 /** What a search matching `count` records says about it: the count, what PubMed serves of it, and how to narrow. */
 function broadWarning(count: number): string {
   return (
-    `PubMed matched ${count.toLocaleString("en-US")} records, so the query is broad: it serves only the first ` +
-    `${ESEARCH_LIMIT.toLocaleString("en-US")} of them, and the rest can't be reached. Narrow it with [tiab] or [mesh] field tags, ` +
+    `PubMed matched ${formatCount(count)} records, so the query is broad: it serves only the first ` +
+    `${formatCount(ESEARCH_LIMIT)} of them, and the rest can't be reached. Narrow it with [tiab] or [mesh] field tags, ` +
     `more specific terms or AND clauses, a dateRange or a studyTypes filter.`
   );
 }

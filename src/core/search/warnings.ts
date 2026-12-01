@@ -8,7 +8,7 @@ import type { DatabaseAdapter } from "../adapters/registry.js";
 import type { EmptyReason } from "../adapters/types.js";
 import { hasEuropePmcSyntax, unquotedHyphenNames } from "../adapters/europepmc-query.js";
 import { isMedResearchError } from "../errors.js";
-import { joinList, quote } from "../prose.js";
+import { formatCount, joinList, quote } from "../prose.js";
 import type { DateRange, SearchInput } from "../types.js";
 import type { ProbeOutcome } from "./probe.js";
 
@@ -136,9 +136,6 @@ export function sharedEmptyWarnings(
  * fasting weight loss` 21), which is why a query needs such a name as well.
  */
 const INFLATED_TOTAL_RATIO = 20;
-
-/** A count as the warnings write it: "1,065,791". */
-const formatCount = (count: number): string => count.toLocaleString("en-US");
 
 /**
  * The warning for a search of PubMed and Europe PMC, both answering, where Europe PMC found at least

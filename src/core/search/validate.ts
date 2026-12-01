@@ -4,6 +4,7 @@ import { isoDateBound } from "../adapters/dates.js";
 import { isIso639_1, normalizeLanguage } from "../adapters/language.js";
 import { MAX_PAGED_RECORDS, pageWindow } from "../adapters/paging.js";
 import { errors } from "../errors.js";
+import { formatCount } from "../prose.js";
 import type { SearchInput } from "../types.js";
 
 /**
@@ -53,8 +54,8 @@ function validatePage(input: SearchInput): void {
   const { offset } = pageWindow(input);
   if (offset >= MAX_PAGED_RECORDS) {
     throw errors.invalidInput(
-      `Page ${input.page} starts at record ${(offset + 1).toLocaleString("en-US")}, but paging reaches only the first ` +
-        `${MAX_PAGED_RECORDS.toLocaleString("en-US")} records of a search. Narrow the query instead: more specific terms, ` +
+      `Page ${input.page} starts at record ${formatCount(offset + 1)}, but paging reaches only the first ` +
+        `${formatCount(MAX_PAGED_RECORDS)} records of a search. Narrow the query instead: more specific terms, ` +
         `a dateRange or studyTypes.`,
     );
   }

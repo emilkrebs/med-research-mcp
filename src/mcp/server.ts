@@ -205,11 +205,11 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
 //   A tag it removes gets a warning of its own in the result (translateForEuropePmc, droppedTagWarnings).
 // - chinaxiv and russiarxiv match a query against ChinaRxiv's English text, checked 2026-11-28: on chinaxiv 糖尿病, 糖尿病 二甲双胍, 中国,
 //   ダイエット and 당뇨병 found 0 records and diabetes 292; on russiarxiv диабет and вода found 0 and water 1,381. The warning
-//   for such a query is in literature.ts, and the query is not translated.
+//   for such a query is in search/warnings.ts, and the query is not translated.
 // - Europe PMC reads a hyphen as a space (checked 2026-11-28): TB-500 finds 87,494 records, `TB AND 500` 87,496 and "TB-500" 121;
 //   SS-31 375,947 and `SS 31` 375,957. A name with no hyphen finds the same quoted or not (SGLT2 51,726, BRCA1 96,010, KPV 574).
 //   Hence the advice to quote a name with a hyphen; a search of pubmed and europepmc warns when europepmc's total is 20 or more
-//   times PubMed's and the query has such a name unquoted and none of Europe PMC's own syntax (inflatedTotalWarning, literature.ts).
+//   times PubMed's and the query has such a name unquoted and none of Europe PMC's own syntax (inflatedTotalWarning, search/warnings.ts).
 // - Size: for four generic queries, ten PubMed results came to 25,115-28,106 characters of JSON (PubMed's own answers run
 //   through searchLiterature), 12,760-13,330 with abstractMaxChars 600 and 6,577-7,154 with 0. The abstract text alone
 //   was 18,404-21,545 characters, about 2,000 per record.

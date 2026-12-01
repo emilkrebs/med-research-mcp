@@ -91,6 +91,7 @@ import { CursorMemo, MAX_PAGED_RECORDS, NARROW_TO_REACH_REST, nearestCursor, pag
 import { designPublicationTypes } from "../grader.js";
 import { canonicalPmid, cleanDoi, isPmcid, isPmid } from "../ids.js";
 import { first, strArray, toArray } from "../json-fields.js";
+import { formatCount } from "../prose.js";
 import { htmlToText } from "../text.js";
 import type { Article, Correction, CorrectionType, SearchInput } from "../types.js";
 
@@ -106,7 +107,7 @@ const WALK_PAGE_SIZE = 1000;
  * 10,001 to 10,010 of `diabetes metformin` (2026-11-28). The limit is {@link MAX_PAGED_RECORDS}, which `searchLiterature`
  * applies to every database.
  */
-const CAP_WARNING = `Paging serves only the first ${MAX_PAGED_RECORDS.toLocaleString("en-US")} records of a Europe PMC search: ${NARROW_TO_REACH_REST}`;
+const CAP_WARNING = `Paging serves only the first ${formatCount(MAX_PAGED_RECORDS)} records of a Europe PMC search: ${NARROW_TO_REACH_REST}`;
 
 interface EpmcResult {
   id?: string;

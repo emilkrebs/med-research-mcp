@@ -171,7 +171,7 @@ const CONTROLLED_TRIAL = tag("Controlled Clinical Trial");
  * PUB_TYPE:"Human Challenge Trials" found 0 in Europe PMC (2026-11-27), while 113 PubMed records hold the phrase in some
  * field. It stays in the list a design filter sends as a clause, since a record that carries it classifies as a clinical
  * trial and the filter must keep it. The clause costs nothing: PubMed drops a phrase it has no record for from an OR (11
- * records for `tirzepatide apnea` with the filter, with and without it), and pubmed.ts leaves its phrase-not-found
+ * records for `tirzepatide apnea` with the filter, with and without it), and ncbi/esearch.ts leaves its phrase-not-found
  * warning out, as the caller never typed the phrase.
  */
 const OTHER_TRIAL = tag(

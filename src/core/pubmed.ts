@@ -9,8 +9,8 @@ import { errors } from "./errors.js";
 import { pageWindow } from "./adapters/paging.js";
 import { NcbiClient, type NcbiConfig } from "./ncbi/client.js";
 import { applyEfetch, type EfetchData } from "./ncbi/efetch.js";
-import { classifyArticle, designPublicationTypes, filteredPageWarning, filterWarnings, noAnimalStudiesWarning } from "./grader.js";
-import type { FetchInput, FetchOutput, GradedArticle, Article, SearchInput, SearchOutput, StudyType } from "./types.js";
+import { classifyArticle, designPublicationTypes, filteredPageWarning, filterWarnings, keepsDesign, noAnimalStudiesWarning } from "./grader.js";
+import type { FetchInput, FetchOutput, GradedArticle, Article, SearchInput, SearchOutput } from "./types.js";
 
 export { NcbiClient, type NcbiConfig };
 
@@ -98,9 +98,7 @@ function gradePage(
   abstracts: Map<string, string>,
   input: SearchInput,
 ): { articles: GradedArticle[]; seen: number } {
-  const minTier = input.minDesignTier ?? 0;
-  const typeFilter = input.studyTypes?.length ? new Set<StudyType>(input.studyTypes) : null;
-
+  const keeps = keepsDesign(input.studyTypes, input.minDesignTier);
   const articles: GradedArticle[] = [];
   let seen = 0;
   for (const pmid of pmids) {
@@ -110,9 +108,7 @@ function gradePage(
     const article: Article = abstract ? { ...summary, abstract } : summary;
     const graded = classifyArticle(article);
     seen++;
-    if ((graded.designTier ?? 0) < minTier) continue;
-    if (typeFilter && !typeFilter.has(graded.studyType)) continue;
-    articles.push(graded);
+    if (keeps(graded)) articles.push(graded);
   }
   return { articles, seen };
 }
