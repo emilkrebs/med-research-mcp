@@ -56,6 +56,20 @@ export abstract class RestAdapter implements DatabaseAdapter {
     return true;
   }
 
+  /** {@link fetchOne}, with a request that fails counted as no record: for a caller that serves what it can get. */
+  protected async tryFetchOne(id: string): Promise<Article | undefined> {
+    try {
+      return (await this.fetchOne(id)) ?? undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Write a record through to the shared cache under `key`, unless it may not be kept there (see {@link cacheable}). */
+  protected store(cache: Cache, key: string, article: Article): void {
+    if (this.cacheable(article)) cache.setSummary(key, article);
+  }
+
   /** Memo or cache hit for an id, without touching the network. */
   protected cached(id: string, cache: Cache): Article | undefined {
     return this.memo.get(id) ?? cache.getSummary(this.cacheKey(id)) ?? undefined;
@@ -68,25 +82,17 @@ export abstract class RestAdapter implements DatabaseAdapter {
    */
   async find(id: string, cache: Cache): Promise<Article | null> {
     const article = this.cached(id, cache) ?? (await this.fetchOne(id));
-    if (article && this.cacheable(article)) cache.setSummary(this.cacheKey(id), article);
+    if (article) this.store(cache, this.cacheKey(id), article);
     return article ?? null;
   }
 
   async fetch(ids: string[], cache: Cache): Promise<Article[]> {
     const out: Article[] = [];
     for (const id of ids) {
-      let article = this.cached(id, cache);
-      if (!article) {
-        try {
-          article = (await this.fetchOne(id)) ?? undefined;
-        } catch {
-          article = undefined;
-        }
-      }
-      if (article) {
-        if (this.cacheable(article)) cache.setSummary(this.cacheKey(id), article);
-        out.push(article);
-      }
+      const article = this.cached(id, cache) ?? (await this.tryFetchOne(id));
+      if (!article) continue;
+      this.store(cache, this.cacheKey(id), article);
+      out.push(article);
     }
     return out;
   }

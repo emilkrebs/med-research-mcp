@@ -95,7 +95,7 @@ import { cleanAuthors } from "./authors.js";
 import { isoDateBound } from "./dates.js";
 import { withoutPubMedTags } from "./europepmc-query.js";
 import { normalizeLanguage } from "./language.js";
-import { CursorMemo, nearestCursor, pageWindow } from "./paging.js";
+import { CursorMemo, nearestCursor, pageWindow, type QueryPaging } from "./paging.js";
 import type { Cache } from "../cache.js";
 import { errors, isMedResearchError } from "../errors.js";
 import { cleanDoi } from "../ids.js";
@@ -361,47 +361,73 @@ export abstract class ChinaRxivApiAdapter extends RestAdapter {
     const pageIndex = offset / size;
     // PubMed field tags mean nothing here and would be searched as words.
     const q = withoutPubMedTags(input.query);
+    const params = this.searchParams(input, q, size);
+    const known = this.paging.forQuery(params.toString());
+
+    if (pageIndex > 0 && known.total !== undefined && offset >= known.total) return this.found(q, known.total, []);
+    const walk = await this.cursorAt(pageIndex, offset, params, known);
+    if ("count" in walk) return this.found(q, walk.count, []);
+    const data = await this.page(params, known, walk.cursor);
+    const parsed = parsePapers(data, { publicationTitles: await this.titlesFor(data?.data ?? []) });
+    this.remember(parsed.articles);
+    if (data?.next_cursor) known.cursors.set(pageIndex + 1, data.next_cursor);
+    return this.found(q, parsed.count, parsed.articles.map((a) => a.id));
+  }
+
+  /** What every request of a search shares: the query, the page size, the corpus and the dates. */
+  private searchParams(input: SearchInput, q: string, size: number): URLSearchParams {
     const params = new URLSearchParams({ q, limit: String(size), source: this.sourceFor(input) });
     const from = isoDateBound(input.dateRange?.from, "from");
     const to = isoDateBound(input.dateRange?.to, "to");
     if (from) params.set("from_date", from);
     if (to) params.set("to_date", to);
-    const key = params.toString();
-    const known = this.paging.forQuery(key);
+    return params;
+  }
 
-    const result = (count: number, ids: string[]) =>
-      count === 0 && /\S\s+\S/.test(q)
-        ? {
-            count,
-            ids,
-            warning:
-              `${this.name} matched nothing: it returns only records containing every word of the query and treats ` +
-              `AND/OR as words. Try one or two key words.`,
-            // Both corpora say this at once in a search of both: searchLiterature merges the two warnings.
-            emptyReason: "every-word" as const,
-          }
-        : { count, ids };
-    if (pageIndex > 0 && known.total !== undefined && offset >= known.total) return result(known.total, []);
+  /** A search's result; one that found nothing for a query of several words says why. */
+  private found(q: string, count: number, ids: string[]) {
+    return count === 0 && /\S\s+\S/.test(q)
+      ? {
+          count,
+          ids,
+          warning:
+            `${this.name} matched nothing: it returns only records containing every word of the query and treats ` +
+            `AND/OR as words. Try one or two key words.`,
+          // Both corpora say this at once in a search of both: searchLiterature merges the two warnings.
+          emptyReason: "every-word" as const,
+        }
+      : { count, ids };
+  }
+
+  /**
+   * The cursor that opens the page `pageIndex`: the API pages by cursor only, so the pages before it are read, from the
+   * nearest cursor an earlier page remembered, and each cursor reached on the way is remembered too. No cursor opens page 0.
+   * The count of the search instead when it ends before that page.
+   */
+  private async cursorAt(
+    pageIndex: number,
+    offset: number,
+    params: URLSearchParams,
+    known: QueryPaging,
+  ): Promise<{ cursor: string | undefined } | { count: number }> {
     let { position: index, cursor } = nearestCursor(known.cursors, pageIndex) ?? { position: 0, cursor: undefined };
-    const get = async (): Promise<PaperResponse> => {
-      const withCursor = new URLSearchParams(params);
-      if (cursor) withCursor.set("cursor", cursor);
-      const data = await this.http.json<PaperResponse>(`${BASE}?${withCursor.toString()}`);
-      if (data?.total != null) known.total = Number(data.total);
-      return data;
-    };
     while (index < pageIndex) {
-      const walked = await get();
-      if (!walked?.next_cursor || offset >= (known.total ?? Infinity)) return result(parsePapers(walked).count, []);
+      const walked = await this.page(params, known, cursor);
+      if (!walked?.next_cursor || offset >= (known.total ?? Infinity)) return { count: parsePapers(walked).count };
       cursor = walked.next_cursor;
       index += 1;
       known.cursors.set(index, cursor);
     }
-    const data = await get();
-    const parsed = parsePapers(data, { publicationTitles: await this.titlesFor(data?.data ?? []) });
-    this.remember(parsed.articles);
-    if (data?.next_cursor) known.cursors.set(pageIndex + 1, data.next_cursor);
-    return result(parsed.count, parsed.articles.map((a) => a.id));
+    return { cursor };
+  }
+
+  /** One page of the search from `cursor` (none for the first), with the total it reports kept for the pages that follow. */
+  private async page(params: URLSearchParams, known: QueryPaging, cursor: string | undefined): Promise<PaperResponse> {
+    const withCursor = new URLSearchParams(params);
+    if (cursor) withCursor.set("cursor", cursor);
+    const data = await this.http.json<PaperResponse>(`${BASE}?${withCursor.toString()}`);
+    if (data?.total != null) known.total = Number(data.total);
+    return data;
   }
 
   /** The journal titles by key, and until when they are kept (a failed request keeps an empty list for a short while). */
@@ -475,12 +501,8 @@ export abstract class ChinaRxivApiAdapter extends RestAdapter {
       const key = `${this.id}:full:${id}`;
       let article: Article | undefined = this.full.get(id) ?? cache.getSummary(key) ?? undefined;
       if (!article) {
-        try {
-          article = (await this.fetchOne(id)) ?? undefined;
-        } catch {
-          article = undefined;
-        }
-        if (article && this.cacheable(article)) cache.setSummary(key, article);
+        article = await this.tryFetchOne(id);
+        if (article) this.store(cache, key, article);
       }
       if (article) {
         if (!this.full.has(id) && this.cacheable(article)) {

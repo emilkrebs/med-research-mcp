@@ -27,7 +27,7 @@ const CURSOR_MEMO_TTL_MS = HOUR_MS;
  * What earlier requests of one query learned. A cursor is not server state (Solr's `cursorMark` and ChinaRxiv's cursor are
  * base64 of where to read on), so a remembered one stays valid and a failed request leaves it in place.
  */
-interface QueryPaging {
+export interface QueryPaging {
   /** The cursor that opens each position the query has been read to: a record offset or a page index, as the adapter counts. */
   cursors: Map<number, string>;
   /** How many records the query matches, once a response has said. */

@@ -1,20 +1,11 @@
 /**
  * Europe PMC's reading of a PubMed query: the field tags of PubMed translated into the Europe PMC fields that hold the
- * same thing, or removed, and a warning for each one removed. The tokenizer that reads a query's terms, quotes and tags
- * is here too, as the warnings' rewrites and the check for unquoted hyphenated names read a query the same way.
+ * same thing, or removed. The warning for each tag removed is in europepmc-query-warnings.ts, and the tokenizer that reads
+ * a query's terms, quotes and tags in pubmed-query.ts, which the check for unquoted hyphenated names reads a query with too.
  */
 
-import { joinList, quote } from "../prose.js";
 import { isoDateBound } from "./dates.js";
-
-/** A PubMed field tag: "[tiab]", "[Title/Abstract]", "[mh:noexp]", "[tiab:~3]", "[ tiab ]"; group 1 is its name and modifier. */
-const PUBMED_TAG = String.raw`\[\s*([A-Za-z][A-Za-z /:-]{0,40}?(?::~\d{1,3})?)\s*\]`;
-
-/** The text as tag names and type names are compared: trimmed, each run of white space one space, in lower case. */
-const comparable = (text: string): string => text.trim().replace(/\s+/g, " ").toLowerCase();
-
-/** The operators of a PubMed query; a word of them is no term. */
-const OPERATOR = /^(?:AND|OR|NOT)$/;
+import { comparable, groupBefore, operandOf, PUBMED_TAG, tokenize, type FoundOperand, type QueryToken } from "./pubmed-query.js";
 
 /**
  * The query without PubMed field tags ("cognition[tiab]" → "cognition"), for databases
@@ -30,7 +21,7 @@ export function withoutPubMedTags(query: string): string {
 }
 
 /** What Europe PMC searches for a PubMed tag (long forms and aliases as PubMed's esearch accepts them, 2026-11-16). */
-const TAG_NAMES: Record<string, "tiab" | "ti" | "au" | "pt" | "ta" | "la" | "dp" | "pmid"> = {
+export const TAG_NAMES: Record<string, "tiab" | "ti" | "au" | "pt" | "ta" | "la" | "dp" | "pmid"> = {
   tiab: "tiab",
   "title/abstract": "tiab",
   ti: "ti",
@@ -61,7 +52,7 @@ const TAG_NAMES: Record<string, "tiab" | "ti" | "au" | "pt" | "ta" | "la" | "dp"
  * into narrower ones that Europe PMC keeps apart, such as Clinical Trial (4,148 records with
  * creatine in title or abstract in PubMed, 2,370 in Europe PMC) and Controlled Clinical Trial (3,234, 369).
  */
-const PUBLICATION_TYPES = new Map(
+export const PUBLICATION_TYPES = new Map(
   [
     "Randomized Controlled Trial",
     "Meta-Analysis",
@@ -86,7 +77,7 @@ const PUBLICATION_TYPES = new Map(
  * keeps one language per record, so a record in English and Spanish is not found by LANG:spa: of the PubMed
  * records for creatine[tiab] AND spa[la] it tags 225 of 253, and 41 of 81 for por. Those languages are left out.
  */
-const LANGUAGES = new Map([
+export const LANGUAGES = new Map([
   ["english", "eng"],
   ["eng", "eng"],
   ["german", "ger"],
@@ -103,100 +94,13 @@ const LANGUAGES = new Map([
   ["ita", "ita"],
 ]);
 
-type QueryToken =
-  | { kind: "space" | "open" | "close" | "word"; text: string }
-  | { kind: "quoted"; text: string }
-  | { kind: "tag"; text: string; name: string };
-
-/** Splits a query into tokens that join back into it. Throws on an unterminated quote or unbalanced parentheses. */
-function tokenize(query: string): QueryToken[] {
-  const tokens: QueryToken[] = [];
-  const tagAt = (i: number): RegExpExecArray | null => {
-    const re = new RegExp(PUBMED_TAG, "y");
-    re.lastIndex = i;
-    return re.exec(query);
-  };
-  let depth = 0;
-  let i = 0;
-  while (i < query.length) {
-    const c = query[i]!;
-    if (/\s/.test(c)) {
-      let end = i + 1;
-      while (end < query.length && /\s/.test(query[end]!)) end++;
-      tokens.push({ kind: "space", text: query.slice(i, end) });
-      i = end;
-    } else if (c === "(" || c === ")") {
-      depth += c === "(" ? 1 : -1;
-      if (depth < 0) throw new Error("unbalanced parentheses");
-      tokens.push({ kind: c === "(" ? "open" : "close", text: c });
-      i++;
-    } else if (c === '"') {
-      const end = query.indexOf('"', i + 1);
-      if (end < 0) throw new Error("unterminated quote");
-      tokens.push({ kind: "quoted", text: query.slice(i, end + 1) });
-      i = end + 1;
-    } else {
-      const tag = c === "[" ? tagAt(i) : null;
-      if (tag) {
-        tokens.push({ kind: "tag", text: tag[0], name: comparable(tag[1]!) });
-        i += tag[0].length;
-        continue;
-      }
-      let end = i + 1;
-      while (end < query.length && !/[\s()"]/.test(query[end]!) && !(query[end] === "[" && tagAt(end))) end++;
-      tokens.push({ kind: "word", text: query.slice(i, end) });
-      i = end;
-    }
-  }
-  if (depth !== 0) throw new Error("unbalanced parentheses");
-  return tokens;
-}
-
-/** The term a tag applies to: a quoted phrase (its text between the quotes) or the unquoted words before it. */
-type FoundOperand = { kind: "quoted"; start: number; text: string } | { kind: "words"; start: number; words: string[] };
-/**
- * What a tag applies to, as PubMed reads it. "ambiguous": PubMed's reading depends on more than the query text, because the
- * tag follows a parenthesised group ("group") or the term is joined to the text around it ("text").
- */
-type TagOperand = { kind: "none" } | { kind: "ambiguous"; after: "group" | "text"; close?: number } | FoundOperand;
-
-/**
- * The operand of the tag at `index`. PubMed applies a tag to the term before it: a quoted phrase or one
- * word; several unquoted words before a tag are searched as a phrase only if PubMed's phrase index has
- * it ("sleep apnea[tiab]" is the phrase, "creatine cognition[tiab]" is creatine mapped to MeSH and
- * words anywhere, AND "cognition"[Title/Abstract]; esearch, 2026-11-16). A tag after a parenthesised group
- * is ignored when the group has an operator, and a word glued to a quote or a parenthesis is not a term.
- */
-function operandOf(tokens: QueryToken[], index: number): TagOperand {
-  let k = index - 1;
-  while (k >= 0 && tokens[k]!.kind === "space") k--;
-  const last = tokens[k];
-  if (!last || last.kind === "open" || last.kind === "tag") return { kind: "none" };
-  if (last.kind === "close") return { kind: "ambiguous", after: "group", close: k };
-  const glued = (at: number): boolean => {
-    const before = tokens[at - 1];
-    return before !== undefined && (before.kind === "word" || before.kind === "quoted" || before.kind === "close" || before.kind === "tag");
-  };
-  if (last.kind === "quoted") return glued(k) ? { kind: "ambiguous", after: "text" } : { kind: "quoted", start: k, text: last.text.slice(1, -1) };
-  const words: string[] = [];
-  let start = k;
-  while (k >= 0 && tokens[k]!.kind === "word" && !OPERATOR.test(tokens[k]!.text)) {
-    words.unshift(tokens[k]!.text);
-    start = k;
-    if (glued(k)) return { kind: "ambiguous", after: "text" };
-    k--;
-    while (k >= 0 && tokens[k]!.kind === "space") k--;
-  }
-  return words.length > 0 ? { kind: "words", start, words } : { kind: "none" };
-}
-
 const COMPOUND_WORD = /^[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)+$/u;
 const PLAIN_WORD = /^[\p{L}\p{N}]+$/u;
 /** A wildcard term PubMed accepts: at least 4 characters before the first "*". Europe PMC rejects a leading "*" (HTTP 503). */
 const WILDCARD_WORD = /^[\p{L}\p{N}]{4,}[\p{L}\p{N}*]*$/u;
 
 /** A phrase safe to quote for Europe PMC: it ignores a "*" in a phrase (`"breast feed*"` finds what `"breast feed"` does). */
-function plainPhrase(text: string): string | undefined {
+export function plainPhrase(text: string): string | undefined {
   const t = text.trim().replace(/\s+/g, " ");
   return /[\p{L}\p{N}]/u.test(t) && !/[*?\\]/.test(t) ? t : undefined;
 }
@@ -232,7 +136,7 @@ export type DropCause =
   | "unparsed";
 
 /** A field tag {@link translateForEuropePmc} removed: the tag as written, its name (lower case, modifier included), why, and the term it applied to. */
-interface DroppedTag {
+export interface DroppedTag {
   tag: string;
   name: string;
   cause: DropCause;
@@ -346,21 +250,53 @@ function trailingWords(words: string[]): string[] {
   return words.slice(from);
 }
 
-/** The most characters of a group a warning quotes; a longer one is not, and gets no rewrite. */
-const MAX_GROUP_TEXT = 200;
+/** What became of one tag of a query: the Europe PMC text that replaces it and its term (which starts at token `start`), or why it is removed. */
+type TagOutcome = { replace: { start: number; text: string } } | { drop: Omit<DroppedTag, "tag" | "name"> };
 
-/** The parenthesised group that ends at token `close`, as written; undefined when it is long, or has no opening parenthesis. */
-function groupBefore(tokens: QueryToken[], close: number): string | undefined {
-  let depth = 0;
-  let length = 0;
-  for (let k = close; k >= 0; k--) {
-    const { kind, text } = tokens[k]!;
-    length += text.length;
-    if (length > MAX_GROUP_TEXT) return undefined;
-    if (kind === "close") depth++;
-    else if (kind === "open" && --depth === 0) return tokens.slice(k, close + 1).map((t) => t.text).join("");
+const lose = (cause: DropCause, term?: string, lead?: string): TagOutcome => ({
+  drop: { cause, ...(term ? { term } : {}), ...(lead ? { lead } : {}) },
+});
+
+/** What becomes of the tag at token `i` of the query. */
+function readTag(tokens: QueryToken[], i: number, tag: Extract<QueryToken, { kind: "tag" }>): TagOutcome {
+  const operand = operandOf(tokens, i);
+  // A tag with no Europe PMC field, or a modifier it has no equivalent of, is removed whatever it follows, and no way of
+  // writing the query around it would keep it.
+  const unreadable = unreadableTag(tag.name);
+  if (operand.kind === "none") return lose(unreadable ?? "no-term");
+  if (operand.kind === "ambiguous") {
+    const group = operand.close === undefined ? undefined : groupBefore(tokens, operand.close);
+    return lose(unreadable ?? (operand.after === "group" ? "after-group" : "joined"), group);
   }
-  return undefined;
+  // After Europe PMC's own `FIELD:value` terms, the words that follow the last one are the tag's term; the others are not.
+  const words = operand.kind === "words" ? operand.words : [];
+  const run = words.length > 1 ? trailingWords(words) : words;
+  const lead = run.length < words.length ? words.slice(0, words.length - run.length).join(" ") : undefined;
+  const term = operand.kind === "quoted" ? `"${operand.text}"` : run.join(" ");
+  // A word, quote or parenthesis glued to the tag ("a[tiab]b") would join the field's value or the term after it.
+  const next = tokens[i + 1]?.kind;
+  if (next === "word" || next === "quoted" || next === "open") return lose(unreadable ?? "joined", term);
+  // The tag sits on a `FIELD:value` term of Europe PMC's own, which is searched as it is: that term is all there is to say.
+  if (words.length > 1 && run.length === 0) return lose("punctuation", words.at(-1));
+  const translation = translateTag(tag.name, operand);
+  if ("text" in translation) return { replace: { start: operand.start, text: translation.text } };
+  if (lead && translation.cause === "unquoted-words" && run.length < 2) return lose("field-syntax", term, lead);
+  return lose(translation.cause, term, lead);
+}
+
+/** The tokens as text, each translated tag in the place of the term it applies to, and the tags that were removed gone. */
+function joinTokens(tokens: QueryToken[], replaced: ReadonlyMap<number, { to: number; text: string }>): string {
+  let out = "";
+  for (let i = 0; i < tokens.length; i++) {
+    const hit = replaced.get(i);
+    if (hit) {
+      out += hit.text;
+      i = hit.to;
+    } else if (tokens[i]!.kind !== "tag") {
+      out += tokens[i]!.text;
+    }
+  }
+  return out;
 }
 
 /**
@@ -416,44 +352,11 @@ export function translateForEuropePmc(query: string): { query: string; dropped: 
     const dropped: DroppedTag[] = [];
     tokens.forEach((token, i) => {
       if (token.kind !== "tag") return;
-      const operand = operandOf(tokens, i);
-      const lose = (cause: DropCause, term?: string, lead?: string): void => {
-        dropped.push({ tag: token.text, name: token.name, cause, ...(term ? { term } : {}), ...(lead ? { lead } : {}) });
-      };
-      // A tag with no Europe PMC field, or a modifier it has no equivalent of, is removed whatever it follows, and no way of
-      // writing the query around it would keep it.
-      const unreadable = unreadableTag(token.name);
-      if (operand.kind === "none") return lose(unreadable ?? "no-term");
-      if (operand.kind === "ambiguous") {
-        const group = operand.close === undefined ? undefined : groupBefore(tokens, operand.close);
-        return lose(unreadable ?? (operand.after === "group" ? "after-group" : "joined"), group);
-      }
-      // After Europe PMC's own `FIELD:value` terms, the words that follow the last one are the tag's term; the others are not.
-      const words = operand.kind === "words" ? operand.words : [];
-      const run = words.length > 1 ? trailingWords(words) : words;
-      const lead = run.length < words.length ? words.slice(0, words.length - run.length).join(" ") : undefined;
-      const term = operand.kind === "quoted" ? `"${operand.text}"` : run.join(" ");
-      // A word, quote or parenthesis glued to the tag ("a[tiab]b") would join the field's value or the term after it.
-      const next = tokens[i + 1]?.kind;
-      if (next === "word" || next === "quoted" || next === "open") return lose(unreadable ?? "joined", term);
-      // The tag sits on a `FIELD:value` term of Europe PMC's own, which is searched as it is: that term is all there is to say.
-      if (words.length > 1 && run.length === 0) return lose("punctuation", words.at(-1));
-      const translation = translateTag(token.name, operand);
-      if ("text" in translation) replaced.set(operand.start, { to: i, text: translation.text });
-      else if (lead && translation.cause === "unquoted-words" && run.length < 2) lose("field-syntax", term, lead);
-      else lose(translation.cause, term, lead);
+      const outcome = readTag(tokens, i, token);
+      if ("replace" in outcome) replaced.set(outcome.replace.start, { to: i, text: outcome.replace.text });
+      else dropped.push({ tag: token.text, name: token.name, ...outcome.drop });
     });
-    let out = "";
-    for (let i = 0; i < tokens.length; i++) {
-      const hit = replaced.get(i);
-      if (hit) {
-        out += hit.text;
-        i = hit.to;
-      } else if (tokens[i]!.kind !== "tag") {
-        out += tokens[i]!.text;
-      }
-    }
-    const translated = out.replace(/\s{2,}/g, " ").trim();
+    const translated = joinTokens(tokens, replaced).replace(/\s{2,}/g, " ").trim();
     // Nothing left to search: the query goes as it was, its tags in it, so none of them was removed.
     return translated ? { query: translated, dropped } : { query: query.trim(), dropped: [] };
   } catch {
@@ -496,146 +399,6 @@ export function unquotedHyphenNames(query: string): string[] {
     if (!names.has(word.toLowerCase())) names.set(word.toLowerCase(), word);
   }
   return [...names.values()];
-}
-
-/** Tags for MeSH headings: Europe PMC has no field for them (see {@link toEuropePmcQuery}). */
-const MESH_TAGS: ReadonlySet<string> = new Set(["mh", "mesh", "mesh terms", "majr", "mesh major topic"]);
-
-/** The most tags a search names in its warnings, so that a query with many removed tags can't fill the result. */
-const MAX_TAG_WARNINGS = 5;
-
-/** A quoted phrase or a group, or else the words, as the phrase they would be, for a warning. */
-const asPhrase = (term: string): string => (term.startsWith('"') || term.startsWith("(") ? term : quote(term));
-
-/**
- * Whether Europe PMC reads a suggested way of writing a tag in full: nothing in it is removed. Every rewrite a warning
- * suggests passes this, so that the advice never leads to another warning.
- */
-const reads = (rewrite: string): boolean => translateForEuropePmc(rewrite).dropped.length === 0;
-
-/** `rewrite` if Europe PMC reads it in full, else undefined. */
-const readable = (rewrite: string | undefined): string | undefined => (rewrite !== undefined && reads(rewrite) ? rewrite : undefined);
-
-/** The words as the quoted phrase before `tag`, in front of the `FIELD:value` terms they came after: `SRC:PPR AND "aspirin ibuprofen"[ti]`. */
-const phraseBefore = (words: string[], tag: string, lead: string | undefined): string | undefined => {
-  const phrase = plainPhrase(words.join(" "));
-  return phrase === undefined ? undefined : `${lead ? `${lead} AND ` : ""}"${phrase}"${tag}`;
-};
-
-/**
- * The group with `tag` after each of its terms (a quoted phrase, a word that is no operator, unless a tag follows it
- * already). Undefined for a group with no term, and, for a tag whose term is a name (`names`: an author or a journal),
- * for one where two terms stand side by side with no operator between (`(Kreider R OR Smith J)[au]`,
- * `(N Engl J Med OR Lancet)[ta]`): tagging each word would make an initial an author of its own, or a word a journal.
- * Words of a title or abstract tag stay tagged one by one (`(sleep apnea OR cpap)[ti]`), as each is a word of the field.
- */
-function tagEachTerm(group: string, tag: string, names: boolean): string | undefined {
-  let tokens: QueryToken[];
-  try {
-    tokens = tokenize(group);
-  } catch {
-    return undefined;
-  }
-  let out = "";
-  let terms = 0;
-  // What the last token other than a space was: a term (or a tag or group that ends one) or something a term may follow.
-  let afterTerm = false;
-  for (const [i, token] of tokens.entries()) {
-    out += token.text;
-    if (token.kind === "space") continue;
-    const isOperator = token.kind === "word" && OPERATOR.test(token.text);
-    const isTerm = token.kind === "quoted" || (token.kind === "word" && !isOperator);
-    if (isTerm && afterTerm && names) return undefined;
-    afterTerm = isTerm || token.kind === "tag" || token.kind === "close";
-    if (!isTerm) continue;
-    terms++;
-    if (tokens.slice(i + 1).find((t) => t.kind !== "space")?.kind !== "tag") out += tag;
-  }
-  return terms > 0 ? out : undefined;
-}
-
-/**
- * The warning for one removed tag, worded for its cause: what Europe PMC does with the tag (nothing), what that
- * does to the search (the words it followed match anywhere in the full text), and how to write it so that it is read,
- * where a way is known that {@link reads} confirms.
- */
-function droppedTagWarning({ tag, name, cause, term, lead }: DroppedTag): string {
-  const base = name.split(":")[0]!;
-  const kind = Object.hasOwn(TAG_NAMES, base) ? TAG_NAMES[base] : undefined;
-  // A `FIELD:value` term is searched as the field search it is, not as words in the full text.
-  const fieldTerm = term !== undefined && !term.startsWith('"') && !term.startsWith("(") && term.split(" ").some((word) => word.includes(":"));
-  const effect = term && !fieldTerm ? `, so ${asPhrase(term)} matched anywhere in the full text` : "";
-  const head = `${tag} was ignored on europepmc: `;
-  const sentence = (text: string | undefined): string => (text ? ` ${text.replace(/^./, (c) => c.toUpperCase())}.` : "");
-  switch (cause) {
-    case "no-field":
-      return `${head}Europe PMC has no ${MESH_TAGS.has(base) ? "MeSH field" : "field for it"}${effect}.`;
-    case "modifier":
-      return `${head}Europe PMC has no equivalent of its ":${name.slice(name.indexOf(":") + 1)}" modifier${effect}.`;
-    case "unquoted-words": {
-      // The words are those after any `FIELD:value` term (the term), and are written after it, joined by AND.
-      const words = term?.split(" ") ?? [];
-      const before = lead ? `${lead} AND ` : "";
-      const phrase = readable(phraseBefore(words, tag, lead));
-      const each = kind === "ta" ? undefined : readable(`${before}${words.map((w) => `${w}${tag}`).join(" AND ")}`);
-      const eachExample = each && words.length <= 4 ? `${each} for each word` : undefined;
-      const writes = [phrase && `${phrase} for the phrase`, eachExample].filter(Boolean).join(", or ");
-      const advice = writes ? `write ${writes}${each && !eachExample ? ", or tag each word" : ""}` : each ? "tag each word" : undefined;
-      return `${head}it follows several unquoted words${effect}.${sentence(advice)}`;
-    }
-    case "field-syntax": {
-      const fix = term && lead ? readable(`${lead} AND ${term}${tag}`) : undefined;
-      return `${head}it follows Europe PMC field syntax (${lead?.split(" ").at(-1)}) with no operator between${effect}.${sentence(fix && `put AND between them: ${fix}`)}`;
-    }
-    case "after-group": {
-      const fix = term ? readable(tagEachTerm(term, tag, kind === "au" || kind === "ta")) : undefined;
-      return `${head}it follows a parenthesised group.${sentence(fix && `tag each term inside the group instead: ${fix}`)}`;
-    }
-    case "joined":
-      return `${head}it touches the text before or after it, so what it applies to is unclear. Put a space or an operator between terms.`;
-    case "no-term":
-      return `${head}no term stands before it for it to apply to.`;
-    case "phrase-wildcard": {
-      const fix = term ? readable(`${term.replace(/\*+/g, "").replace(/\s{2,}/g, " ").replace(/^"\s+|\s+"$/g, '"')}${tag}`) : undefined;
-      return `${head}Europe PMC ignores a * inside a quoted phrase${effect}.${sentence(fix && `write the phrase without the *: ${fix}`)}`;
-    }
-    case "wildcard":
-      return `${head}it takes a wildcard only with at least 4 letters or digits before the first *${effect}.`;
-    case "punctuation": {
-      // Never a `FIELD:value` term in a phrase: Europe PMC would read the whole phrase as words.
-      const quoted = term && !term.startsWith('"') && !term.includes(":") ? readable(phraseBefore([term], tag, undefined)) : undefined;
-      return `${head}it does not translate a term with punctuation such as ' or : or with nothing to search for${effect}.${sentence(quoted && `quote it to tag it: ${quoted}`)}`;
-    }
-    case "value": {
-      const reasons: Record<string, string> = {
-        au: "it is read only after a surname with up to two initials, not quoted (Kreider R[au])",
-        ta: "it is read only for a quoted journal name or one word, and not for an ISSN",
-        pt: `it is read only for the publication types ${joinList([...PUBLICATION_TYPES.values()])}`,
-        la: `it is read only for ${joinList([...LANGUAGES.keys()].filter((k) => k.length > 3).map((k) => k[0]!.toUpperCase() + k.slice(1)))}`,
-        dp: "it is read only for a year, a month or a range of them (2024, 2024/03, 2019:2021); use the dateRange parameter for a day",
-        pmid: "it is read only for a PMID, a number of up to 10 digits",
-      };
-      return `${head}${(kind && reasons[kind]) ?? "it is not read for this term"}${effect}.`;
-    }
-    case "unparsed":
-      return `${head}the query has an unterminated quote or unbalanced parentheses, so no tag could be read. Close every quote and parenthesis.`;
-  }
-}
-
-/**
- * One warning for each tag {@link translateForEuropePmc} removed, worded for its cause (see {@link DropCause}), the same
- * warning once however often it comes, and at most {@link MAX_TAG_WARNINGS} of them followed by a count of the rest.
- */
-export function droppedTagWarnings(dropped: DroppedTag[]): string[] {
-  // A warning is a function of the tag as written, its cause and its term, so tags alike in these are one; only the ones named are worded.
-  const distinct = new Map<string, DroppedTag>();
-  for (const tag of dropped) {
-    const key = JSON.stringify([tag.tag, tag.cause, tag.term, tag.lead]);
-    if (!distinct.has(key)) distinct.set(key, tag);
-  }
-  const named = [...distinct.values()].slice(0, MAX_TAG_WARNINGS).map(droppedTagWarning);
-  const rest = distinct.size - named.length;
-  return rest > 0 ? [...named, `${rest} more tags were ignored on europepmc.`] : named;
 }
 
 /**
