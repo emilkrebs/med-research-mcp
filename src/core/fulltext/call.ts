@@ -21,8 +21,7 @@ import { defaultAdapter, esummaryOf, findRecord, firstCachedRecord } from "./rec
 import { type Reading, Readings } from "./readings.js";
 import { doiUrl, europePmcFullTextUrl, openAccessUrls, proxyUrl, safeLookup } from "./routes.js";
 import { type CachedSource, isCachedSource, isDoiRoute, type Miss, type Source, type UrlSource } from "./sources.js";
-import { standingNote, standingWarning, UNCHECKED_NOTE } from "./standing.js";
-import { STANDING_WAIT_MS } from "./standing-wait.js";
+import { standingNote, standingWarning, STANDING_WAIT_MS, UNCHECKED_NOTE } from "./standing.js";
 import { abstractNotes, joinNotes, translationNote } from "./warning.js";
 
 /** What ChinaRxiv's failed answer (an error code of its adapter's `fetchText`) means for the warning: rate-limited, 404, or none. */
@@ -111,8 +110,8 @@ export class FulltextCall {
     // 1. What the id stands for: its record, the DOI and the PMCID (see "Resolving the id").
     this.records.article = this.cachedArticle();
     if (this.needsRecord()) {
-      const stillCached = await this.readRecord();
-      if (stillCached) return stillCached;
+      const pointedText = await this.readRecord();
+      if (pointedText) return pointedText;
     }
     this.confirmDoi();
     if (this.needsRecordOfOtherId()) await this.takeRecordOfOtherId();

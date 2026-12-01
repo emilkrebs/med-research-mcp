@@ -7,6 +7,19 @@
 /** A PubMed field tag: "[tiab]", "[Title/Abstract]", "[mh:noexp]", "[tiab:~3]", "[ tiab ]"; group 1 is its name and modifier. */
 export const PUBMED_TAG = String.raw`\[\s*([A-Za-z][A-Za-z /:-]{0,40}?(?::~\d{1,3})?)\s*\]`;
 
+/**
+ * The query without PubMed field tags ("cognition[tiab]" → "cognition"), for databases
+ * that would search a tag as a word: Europe PMC finds 16 records for
+ * `creatine AND cognition[tiab]` and 7,179 for `creatine AND cognition` (2026-10-20).
+ * Bracketed text with digits, such as the radiotracer "[18F]FDG", is kept.
+ */
+export function withoutPubMedTags(query: string): string {
+  return query
+    .replace(new RegExp(PUBMED_TAG, "g"), "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+}
+
 /** The text as tag names and type names are compared: trimmed, each run of white space one space, in lower case. */
 export const comparable = (text: string): string => text.trim().replace(/\s+/g, " ").toLowerCase();
 
@@ -68,7 +81,7 @@ export type FoundOperand = { kind: "quoted"; start: number; text: string } | { k
  * What a tag applies to, as PubMed reads it. "ambiguous": PubMed's reading depends on more than the query text, because the
  * tag follows a parenthesised group ("group") or the term is joined to the text around it ("text").
  */
-export type TagOperand = { kind: "none" } | { kind: "ambiguous"; after: "group" | "text"; close?: number } | FoundOperand;
+type TagOperand = { kind: "none" } | { kind: "ambiguous"; after: "group" | "text"; close?: number } | FoundOperand;
 
 /**
  * The operand of the tag at `index`. PubMed applies a tag to the term before it: a quoted phrase or one

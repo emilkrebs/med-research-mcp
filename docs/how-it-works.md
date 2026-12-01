@@ -107,7 +107,7 @@ RussiaRxiv is nearly empty for medicine. It holds 25,456 records from five journ
 
 The REST adapters (all but PubMed) keep the records they parse during `search` in a per-process memo of up to 1,000 entries, so the `fetch` that follows doesn't make a second request. They also write records through to the cache under `<database>:<id>`.
 
-**Adding a database** takes one file in [`src/core/adapters/`](../src/core/adapters/) that implements `DatabaseAdapter` (or extends `RestAdapter`), one line in [`registry.ts`](../src/core/adapters/registry.ts), and its id in the `DATABASES` list in [`src/mcp/server.ts`](../src/mcp/server.ts), which feeds the tool descriptions. An adapter never classifies, merges or knows about other databases; `literature.ts` does that. An adapter whose records are split by language lists the codes of `language` it acts on in `languages`.
+**Adding a database** takes one file in [`src/core/adapters/`](../src/core/adapters/) that implements `DatabaseAdapter` (or extends `RestAdapter`), one line in [`registry.ts`](../src/core/adapters/registry.ts), and its id in the `DATABASES` list in [`src/mcp/server.ts`](../src/mcp/server.ts), which feeds the tool descriptions. An adapter never classifies, merges or knows about other databases; `literature.ts` does that, and the merge is in [`search/dedupe.ts`](../src/core/search/dedupe.ts). An adapter whose records are split by language lists the codes of `language` it acts on in `languages`.
 
 ## The grader: study-design labels
 

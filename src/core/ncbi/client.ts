@@ -19,6 +19,12 @@ import { RateLimiter } from "./rate-limiter.js";
 const EUTILS_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils";
 /** How long a date search's summaries wait for the esummary of the PMIDs it returned. */
 const POOLED_SUMMARY_TTL_MS = 10 * MINUTE_MS;
+/** Most summaries a date search keeps pooled at once; the least recently used is dropped first. */
+const POOLED_SUMMARIES_MAX = 500;
+/** NCBI E-utilities' request rate per second with an API key, which is sent with every request. */
+const EUTILS_RATE_WITH_API_KEY = 10;
+/** NCBI E-utilities' request rate per second without an API key. */
+const EUTILS_RATE_WITHOUT_API_KEY = 3;
 
 export interface NcbiConfig {
   /**
@@ -62,7 +68,7 @@ export class NcbiClient {
   private readonly limiter: RateLimiter;
   private readonly lists: PmidLists;
   /** Summaries of the PMIDs a date search returned, fetched to rank them, served once by esummary. */
-  private readonly pooled = new LRUCache<string, Article>({ max: 500, ttl: POOLED_SUMMARY_TTL_MS });
+  private readonly pooled = new LRUCache<string, Article>({ max: POOLED_SUMMARIES_MAX, ttl: POOLED_SUMMARY_TTL_MS });
 
   constructor(config: NcbiConfig = {}) {
     this.tool = config.tool ?? PROJECT_TOOL;
@@ -71,7 +77,7 @@ export class NcbiClient {
     this.apiKey = config.apiKey ?? envSetting("NCBI_API_KEY");
     this.broadThreshold = config.broadThreshold;
     this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    this.limiter = new RateLimiter(this.apiKey ? 10 : 3);
+    this.limiter = new RateLimiter(this.apiKey ? EUTILS_RATE_WITH_API_KEY : EUTILS_RATE_WITHOUT_API_KEY);
     this.lists = new PmidLists(
       {
         esearch: (params) => this.runEsearch(params),

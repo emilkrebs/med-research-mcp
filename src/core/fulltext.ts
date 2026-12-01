@@ -86,7 +86,7 @@ export type { FetchedResource, FulltextDeps, RecordDatabase, RecordSource } from
 export { defaultHtmlToMarkdown } from "./fulltext/html-markdown.js";
 export { defaultJatsToMarkdown } from "./fulltext/jats-markdown.js";
 export { defaultPdfToText } from "./fulltext/pdf-to-text.js";
-export { STANDING_WAIT_MS } from "./fulltext/standing-wait.js";
+export { STANDING_WAIT_MS } from "./fulltext/standing.js";
 
 /**
  * Resolve and return the full text of a PubMed article, a PMC article or a Europe

@@ -9,7 +9,8 @@
  */
 
 import { LRUCache } from "lru-cache";
-import { DAY_MS, SECOND_MS } from "./time.js";
+import { DEFAULT_TIMEOUT_MS } from "./request.js";
+import { DAY_MS } from "./time.js";
 import { contactEmail, envSetting, PROJECT_CONTACT_EMAIL, PROJECT_TOOL, USER_AGENT } from "./version.js";
 
 const UNPAYWALL_BASE = "https://api.unpaywall.org/v2";
@@ -17,8 +18,6 @@ const UNPAYWALL_BASE = "https://api.unpaywall.org/v2";
 const DEFAULT_ANSWER_TTL_MS = DAY_MS;
 /** Most answers kept at once; the least recently used is dropped first. */
 const ANSWER_CACHE_MAX = 500;
-/** Per-request timeout unless the config sets one. */
-const DEFAULT_TIMEOUT_MS = 15 * SECOND_MS;
 
 /** A single open-access location as reported by Unpaywall. */
 interface OaLocation {

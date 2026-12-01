@@ -191,7 +191,7 @@ export function describeProbes(words: string[], outcomes: ProbeOutcome[], input:
   if (findings.length > 0) {
     const clauses = findings.map(({ word, hits }, i) => {
       const where = joinList(hits.map((h, j) => records(h.count, i === 0 && j === 0, h.adapter.name)));
-      return i === 0 ? `Without "${word}" the query matches ${where}` : `without "${word}", ${where}`;
+      return i === 0 ? `Without ${quote(word)} the query matches ${where}` : `without ${quote(word)}, ${where}`;
     });
     return `${clauses.join("; ")}${inLimits}.`;
   }
@@ -215,15 +215,15 @@ export function zeroResultWarning(input: SearchInput, probeWarning: string | und
   const range = describeRange(input.dateRange);
   if (range) {
     return (
-      `No record matched the query "${input.query}" within dateRange ${range}. This is not evidence ` +
+      `No record matched the query ${quote(input.query)} within dateRange ${range}. This is not evidence ` +
       `of absence: retry without the dateRange, or ${oneWord ? "with a synonym" : "with fewer keywords"}.`
     );
   }
   if (hasDesignFilter(input)) return undefined;
   return oneWord
-    ? `No record matched the query "${input.query}". This is not evidence of absence: try a synonym or another ` +
+    ? `No record matched the query ${quote(input.query)}. This is not evidence of absence: try a synonym or another ` +
         `spelling${databaseCount === 1 ? ", or another database" : ""}.`
-    : `No record matched every term of the query "${input.query}". This is not evidence of absence: ` +
+    : `No record matched every term of the query ${quote(input.query)}. This is not evidence of absence: ` +
         `retry with fewer, more general keywords.`;
 }
 

@@ -94,7 +94,7 @@ import { RestAdapter } from "./base.js";
 import { cleanAuthors } from "./authors.js";
 import { cleanChinarxivText } from "./chinarxiv-text.js";
 import { isoDateBound } from "./dates.js";
-import { withoutPubMedTags } from "./europepmc-query.js";
+import { withoutPubMedTags } from "./pubmed-query.js";
 import { normalizeLanguage } from "./language.js";
 import { CursorMemo, nearestCursor, pageWindow, type QueryPaging } from "./paging.js";
 import type { Cache } from "../cache.js";

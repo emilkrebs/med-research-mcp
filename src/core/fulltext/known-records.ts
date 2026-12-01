@@ -12,7 +12,7 @@ import { cachedRecords, lookUpByDoi, lookUpRecord, lookUpSummary } from "./recor
 type Efetched = Awaited<ReturnType<NcbiClient["efetch"]>> extends Map<string, infer D> ? D : never;
 
 /**
- * The summary with what efetch adds, as pubmed.ts applies it: efetch is the only source of the correction links (a
+ * The summary with what efetch adds, as pubmed.ts applies it (`applyEfetch` in ncbi/efetch.ts): efetch is the only source of the correction links (a
  * retraction notice's id, an expression of concern) and MeSH, and is at least as fresh as a summary, so its values
  * replace the summary's.
  */

@@ -11,7 +11,7 @@ import { defaultPdfToText } from "./pdf-to-text.js";
 import { isEuropePmcFullTextUrl } from "./routes.js";
 import type { Miss, Source } from "./sources.js";
 
-const DEFAULT_TIMEOUT_MS = 20_000;
+const FULLTEXT_TIMEOUT_MS = 20_000;
 
 /** A text extracted from a body. */
 export interface Extracted {
@@ -33,7 +33,7 @@ export interface Extraction {
 export function extractionOf(deps: FulltextDeps): Extraction {
   return {
     fetchUrl: deps.fetchUrl ?? defaultFetchUrl,
-    timeoutMs: deps.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    timeoutMs: deps.timeoutMs ?? FULLTEXT_TIMEOUT_MS,
     htmlToMarkdown: deps.htmlToMarkdown ?? defaultHtmlToMarkdown,
     jatsToMarkdown: deps.jatsToMarkdown ?? defaultJatsToMarkdown,
     pdfToText: deps.pdfToText ?? defaultPdfToText,

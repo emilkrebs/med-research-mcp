@@ -17,6 +17,10 @@ const PROBE_MAX_WORDS = 5;
 const PROBE_TIME_MS = 10_000;
 /** The share of a database's request allowance that probes may use, so that the caller's own searches keep the rest. */
 const PROBE_SHARE = 1 / 3;
+/** ChinaRxiv's requests a minute with an X-API-Email header (its OpenAPI spec; see requestAllowance). */
+const CHINAXIV_PER_MINUTE_WITH_EMAIL = 300;
+/** ChinaRxiv's requests a minute without an X-API-Email header. */
+const CHINAXIV_PER_MINUTE_WITHOUT_EMAIL = 30;
 
 /**
  * The request allowance of a database whose adapter doesn't pace its own requests (the NCBI client does: ncbi/rate-limiter.ts),
@@ -29,7 +33,7 @@ const PROBE_SHARE = 1 / 3;
  */
 function requestAllowance(adapterId: string): { group: string; perMinute: number } | undefined {
   if (adapterId !== "chinaxiv" && adapterId !== "russiarxiv") return undefined;
-  return { group: "chinarxiv", perMinute: chinaxivHeaders()["X-API-Email"] ? 300 : 30 };
+  return { group: "chinarxiv", perMinute: chinaxivHeaders()["X-API-Email"] ? CHINAXIV_PER_MINUTE_WITH_EMAIL : CHINAXIV_PER_MINUTE_WITHOUT_EMAIL };
 }
 
 /** When the probes of each allowance group were sent, within the last minute. */

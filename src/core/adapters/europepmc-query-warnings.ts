@@ -28,7 +28,7 @@ const readable = (rewrite: string | undefined): string | undefined => (rewrite !
 /** The words as the quoted phrase before `tag`, in front of the `FIELD:value` terms they came after: `SRC:PPR AND "aspirin ibuprofen"[ti]`. */
 const phraseBefore = (words: string[], tag: string, lead: string | undefined): string | undefined => {
   const phrase = plainPhrase(words.join(" "));
-  return phrase === undefined ? undefined : `${lead ? `${lead} AND ` : ""}"${phrase}"${tag}`;
+  return phrase === undefined ? undefined : `${lead ? `${lead} AND ` : ""}${quote(phrase)}${tag}`;
 };
 
 /**

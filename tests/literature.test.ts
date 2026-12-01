@@ -5,7 +5,7 @@ import { ChinaRXivAdapter } from "../src/core/adapters/chinarxiv";
 import { SovietRxivAdapter } from "../src/core/adapters/russiarxiv";
 import type { AdapterHttp } from "../src/core/adapters/http";
 import { dateKey, isoDateBound } from "../src/core/adapters/dates";
-import { withoutPubMedTags } from "../src/core/adapters/europepmc-query";
+import { withoutPubMedTags } from "../src/core/adapters/pubmed-query";
 import { pageWindow } from "../src/core/adapters/paging";
 import { cleanDoi, doiKey } from "../src/core/ids";
 import { errors } from "../src/core/errors";

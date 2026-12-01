@@ -24,7 +24,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { errors, isMedResearchError, type ResearchApiException } from "./errors.js";
 import { SECOND_MS, sleep } from "./time.js";
 
-/** The timeout of each attempt unless the client sets its own: the NCBI client and the adapters' HTTP seam both default to it. */
+/** The timeout of each attempt unless the client sets its own: the NCBI client, the adapters' HTTP seam and Unpaywall all default to it. */
 export const DEFAULT_TIMEOUT_MS = 15 * SECOND_MS;
 /** 429s retried, after the server's Retry-After, before RATE_LIMIT reaches the caller. */
 const RATE_LIMIT_RETRIES = 2;

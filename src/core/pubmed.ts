@@ -17,12 +17,12 @@ export { NcbiClient, type NcbiConfig };
 const ABSTRACTS_WARNING = "Some abstracts could not be fetched; those articles lack abstracts and MeSH headings.";
 
 /**
- * The summaries of the PMIDs, cache-first (expired entries come back as misses) and else from esummary. `fetched` are the
+ * The summaries of the PMIDs, cache-first (expired entries come back as misses) and else from esummary. `requested` are the
  * PMIDs esummary was asked for. A PMID NCBI holds no record for has no summary.
  */
-async function loadSummaries(pmids: string[], cache: Cache, client: NcbiClient): Promise<{ summaries: Map<string, Article>; fetched: string[] }> {
+async function loadSummaries(pmids: string[], cache: Cache, client: NcbiClient): Promise<{ summaries: Map<string, Article>; requested: string[] }> {
   const summaries = new Map<string, Article>();
-  const fetched = pmids.filter((pmid) => {
+  const requested = pmids.filter((pmid) => {
     const cached = cache.getSummary(pmid);
     if (cached) {
       summaries.set(pmid, cached);
@@ -30,10 +30,10 @@ async function loadSummaries(pmids: string[], cache: Cache, client: NcbiClient):
     }
     return true;
   });
-  if (fetched.length > 0) {
-    for (const [pmid, article] of await client.esummary(fetched)) summaries.set(pmid, article);
+  if (requested.length > 0) {
+    for (const [pmid, article] of await client.esummary(requested)) summaries.set(pmid, article);
   }
-  return { summaries, fetched };
+  return { summaries, requested };
 }
 
 /**
@@ -142,8 +142,8 @@ export async function searchPubMed(
     return { articles: [], total: count, query: input.query, page, maxResults, ...nextPage, warnings };
   }
 
-  const { summaries, fetched } = await loadSummaries(pmids, cache, client);
-  const { abstracts, failed } = await loadAbstracts(pmids, summaries, fetched, cache, client);
+  const { summaries, requested } = await loadSummaries(pmids, cache, client);
+  const { abstracts, failed } = await loadAbstracts(pmids, summaries, requested, cache, client);
   // Abstracts are best-effort: degrade with a warning.
   if (failed) warnings.push(ABSTRACTS_WARNING);
 
@@ -177,7 +177,7 @@ export async function fetchPubMed(
   const warnings: string[] = [];
 
   // Summaries first (cache-aware).
-  const { summaries: allArticles, fetched: needSummary } = await loadSummaries(input.ids, cache, client);
+  const { summaries: allArticles, requested: needSummary } = await loadSummaries(input.ids, cache, client);
 
   // Check which PMIDs we couldn't get summaries for.
   const missing = input.ids.filter((pmid) => !allArticles.has(pmid));

@@ -46,7 +46,7 @@ const ESUMMARY_BATCH = 200;
  * search the first `depth` PMIDs are final; for a relevance one, `depth` is how far into PubMed's
  * order the list reaches, and `pmids` may be shorter, as it drops repeats.
  */
-export interface PmidList {
+interface PmidList {
   count: number;
   pmids: string[];
   depth: number;
@@ -55,7 +55,7 @@ export interface PmidList {
 }
 
 /** What the lists ask of the NCBI client that owns them. */
-export interface ListSource {
+interface ListSource {
   esearch(params: URLSearchParams): Promise<EsearchResult>;
   esummary(pmids: string[]): Promise<Map<string, Article>>;
   /** Keeps a summary that a date search fetched to rank its PMIDs, for the esummary of that PMID that follows. */

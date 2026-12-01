@@ -15,7 +15,7 @@
  * the query with PUB_TYPE, as the PubMed client does with [pt], and for `unknown` and the
  * trial designs below the RCT also with NOT PUB_TYPE (see excludedPublicationTypes).
  *
- * Links (`commentCorrectionList` of `core` results; the types we map are in CORRECTION_TYPES below):
+ * Links (`commentCorrectionList` of `core` results; the types we map are in CORRECTION_LINK_TYPES below, built from LINK_TYPES in adapters/corrections.ts):
  * a preprint with a published version has "Preprint of" with the article's id (source MED), and the
  * article "Preprint in" with the preprint's (source PPR); PubMed's own pairs come through as "Update in"
  * and "Update of". They become UpdateIn and UpdateOf, as PubMed names the preprint pair (see grader.ts for

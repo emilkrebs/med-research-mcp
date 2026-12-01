@@ -5,20 +5,7 @@
  */
 
 import { isoDateBound } from "./dates.js";
-import { comparable, groupBefore, operandOf, PUBMED_TAG, tokenize, type FoundOperand, type QueryToken } from "./pubmed-query.js";
-
-/**
- * The query without PubMed field tags ("cognition[tiab]" → "cognition"), for databases
- * that would search a tag as a word: Europe PMC finds 16 records for
- * `creatine AND cognition[tiab]` and 7,179 for `creatine AND cognition` (2026-10-20).
- * Bracketed text with digits, such as the radiotracer "[18F]FDG", is kept.
- */
-export function withoutPubMedTags(query: string): string {
-  return query
-    .replace(new RegExp(PUBMED_TAG, "g"), "")
-    .replace(/\s{2,}/g, " ")
-    .trim();
-}
+import { comparable, groupBefore, operandOf, PUBMED_TAG, tokenize, withoutPubMedTags, type FoundOperand, type QueryToken } from "./pubmed-query.js";
 
 /** What Europe PMC searches for a PubMed tag (long forms and aliases as PubMed's esearch accepts them, 2026-11-16). */
 export const TAG_NAMES: Record<string, "tiab" | "ti" | "au" | "pt" | "ta" | "la" | "dp" | "pmid"> = {
