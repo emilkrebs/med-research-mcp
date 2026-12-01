@@ -37,6 +37,7 @@ src/core/            plain TypeScript, no MCP dependency (published as med-resea
 ├─ ncbi/             NcbiClient: esearch → esummary → efetch, with a rate limiter
 ├─ grader.ts         study-design labels, tiers and flags
 ├─ fulltext.ts       ChinaRxiv id → ChinaRxiv, PMCID → Europe PMC, DOI → Unpaywall → proxy → doi.org → abstract
+├─ fulltext/         what fetchFulltext is made of: one call's steps (call.ts), its records, warnings and converters
 ├─ public-fetch.ts   fetches full-text pages, refusing private addresses
 ├─ cache.ts          in-memory LRU or SQLite
 └─ errors.ts         typed errors
