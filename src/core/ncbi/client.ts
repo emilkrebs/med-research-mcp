@@ -6,7 +6,7 @@
 import { LRUCache } from "lru-cache";
 import { MINUTE_MS } from "../time.js";
 import { errors } from "../errors.js";
-import { requestWithRetries } from "../request.js";
+import { DEFAULT_TIMEOUT_MS, requestWithRetries } from "../request.js";
 import type { Article, SearchInput } from "../types.js";
 import { pageWindow } from "../adapters/paging.js";
 import { contactEmail, envSetting, PROJECT_TOOL, USER_AGENT } from "../version.js";
@@ -70,7 +70,7 @@ export class NcbiClient {
     this.email = contactEmail(config.email, ["NCBI_EMAIL"], this.tool);
     this.apiKey = config.apiKey ?? envSetting("NCBI_API_KEY");
     this.broadThreshold = config.broadThreshold;
-    this.timeoutMs = config.timeoutMs ?? 15_000;
+    this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     this.limiter = new RateLimiter(this.apiKey ? 10 : 3);
     this.lists = new PmidLists(
       {

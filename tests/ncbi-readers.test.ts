@@ -115,6 +115,10 @@ describe("parseEsummary", () => {
     expect([...parseEsummary(body, ["1", "2", "3"]).keys()]).toEqual(["1"]);
   });
 
+  it("takes only the keys of the result as records, not what an object inherits", () => {
+    expect(parseEsummary(body, ["constructor", "toString"]).size).toBe(0);
+  });
+
   it("keeps the correction links it knows, with a notice id only for a PMID", () => {
     expect(parseEsummary(body, ["1"]).get("1")!.corrections).toEqual([{ type: "RetractionIn", id: "9" }, { type: "ErratumIn" }]);
   });

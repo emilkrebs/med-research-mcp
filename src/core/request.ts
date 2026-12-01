@@ -24,6 +24,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { errors, isMedResearchError, type ResearchApiException } from "./errors.js";
 import { SECOND_MS, sleep } from "./time.js";
 
+/** The timeout of each attempt unless the client sets its own: the NCBI client and the adapters' HTTP seam both default to it. */
+export const DEFAULT_TIMEOUT_MS = 15 * SECOND_MS;
 /** 429s retried, after the server's Retry-After, before RATE_LIMIT reaches the caller. */
 const RATE_LIMIT_RETRIES = 2;
 /** The longest Retry-After waited out (NCBI sends 2 s); a longer one goes to the caller. */
@@ -33,11 +35,11 @@ const TRANSIENT_RETRIES = 2;
 /** Statuses that an overloaded server or a gateway in front of it sends, and that usually clear. */
 const TRANSIENT_STATUSES: ReadonlySet<number> = new Set([500, 502, 503, 504]);
 /** Wait before the first transient retry; it doubles for the next. */
-const BACKOFF_MS = 500;
+const BACKOFF_MS = SECOND_MS / 2;
 /** No retry starts later than this after the first attempt. */
-const RETRY_BUDGET_MS = 20_000;
+const RETRY_BUDGET_MS = 20 * SECOND_MS;
 /** The shortest timeout an attempt is worth sending with. */
-const MIN_ATTEMPT_MS = 2_000;
+const MIN_ATTEMPT_MS = 2 * SECOND_MS;
 
 /** When the current call must be done, in ms since the epoch; set by {@link withDeadline}. */
 const callDeadline = new AsyncLocalStorage<number>();

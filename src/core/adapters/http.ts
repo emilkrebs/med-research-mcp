@@ -10,10 +10,8 @@
  * are tested elsewhere in the library.
  */
 
-import { parseJson, requestWithRetries } from "../request.js";
+import { DEFAULT_TIMEOUT_MS, parseJson, requestWithRetries } from "../request.js";
 import { USER_AGENT } from "../version.js";
-
-const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** Fetches a URL and returns either parsed JSON or raw text. */
 export interface AdapterHttp {

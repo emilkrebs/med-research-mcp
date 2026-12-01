@@ -66,7 +66,8 @@ export function parseEsummary(body: string, pmids: readonly string[]): Map<strin
   const result = data.result;
   if (!result) return out;
   for (const pmid of pmids) {
-    const doc = result[pmid];
+    // Only the result's own keys: an id such as "constructor" is not a record of the Object it inherits from.
+    const doc = Object.hasOwn(result, pmid) ? result[pmid] : undefined;
     // NCBI returns an ERROR-DOC object (uid + error, no title) for uids it doesn't
     // recognize — e.g. a nonexistent PMID — rather than omitting the key entirely.
     // Skip it so the pmid stays absent from the returned Map and is reported missing.

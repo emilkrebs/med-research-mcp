@@ -102,7 +102,7 @@ import { errors, isMedResearchError } from "../errors.js";
 import { cleanDoi } from "../ids.js";
 import { first } from "../json-fields.js";
 import { withDeadline } from "../request.js";
-import { HOUR_MS, MINUTE_MS } from "../time.js";
+import { HOUR_MS, MINUTE_MS, SECOND_MS } from "../time.js";
 import type { Article, SearchInput } from "../types.js";
 import { envSetting } from "../version.js";
 
@@ -119,8 +119,8 @@ const TITLES_RETRY_MS = MINUTE_MS;
  * deadline (a little over the shortest attempt the HTTP seam sends, so it makes one attempt and no retry) ends it; the
  * wait is the same bound for an `AdapterHttp` that ignores deadlines.
  */
-const TITLES_REQUEST_MS = 2_500;
-const TITLES_WAIT_MS = 3_000;
+const TITLES_REQUEST_MS = 2.5 * SECOND_MS;
+const TITLES_WAIT_MS = 3 * SECOND_MS;
 
 /** The longest abstract the search endpoint returns: a longer one is cut to 497 characters and "...". */
 const SEARCH_PREVIEW_CHARS = 500;
