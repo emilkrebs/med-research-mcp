@@ -49,7 +49,7 @@
  * one record for a user's request, through the documented API, and trains nothing. `use=reference`
  * ("Index, excerpt, and link back", Cloudflare's managed robots.txt documentation) states
  * a preference for what a crawler keeps and reuses, so the texts are served and not kept past
- * the process (see fulltext.ts).
+ * the process (see fulltext/readings.ts).
  *
  * The search endpoint cuts abstracts at 500 characters ("…outcome indic..."),
  * which often drops the Results of a long abstract. Search keeps those previews
@@ -89,48 +89,38 @@
  * words, and the record is not written to the cache, so that a transient failure isn't kept for the cache's 7 days.
  */
 
-import { LRUCache } from "lru-cache";
 import { defaultHttp, type AdapterHttp } from "./http.js";
 import { RestAdapter } from "./base.js";
-import { cleanAuthors, cleanDoi, first, isoDateBound, normalizeLanguage, pageWindow, withoutPubMedTags } from "./util.js";
+import { cleanAuthors } from "./authors.js";
+import { cleanChinarxivText } from "./chinarxiv-text.js";
+import { isoDateBound } from "./dates.js";
+import { withoutPubMedTags } from "./pubmed-query.js";
+import { normalizeLanguage } from "./language.js";
+import { CursorMemo, nearestCursor, pageWindow, type QueryPaging } from "./paging.js";
 import type { Cache } from "../cache.js";
 import { errors, isMedResearchError } from "../errors.js";
+import { cleanDoi } from "../ids.js";
+import { first } from "../json-fields.js";
 import { withDeadline } from "../request.js";
+import { HOUR_MS, MINUTE_MS, SECOND_MS } from "../time.js";
 import type { Article, SearchInput } from "../types.js";
 import { envSetting } from "../version.js";
 
 const BASE = "https://chinarxiv.org/api/v1/papers";
 const PUBLICATIONS = "https://chinarxiv.org/api/v1/publications";
-const CURSOR_MEMO_MAX = 500;
-const CURSOR_MEMO_TTL_MS = 60 * 60 * 1000;
 /** Bound on the complete-record memo, like the base class's search memo. */
 const FULL_CAP = 1000;
 /** How long the journal titles are kept: the endpoint says `cache-control: public, max-age=3600`. */
-const TITLES_TTL_MS = 60 * 60 * 1000;
+const TITLES_TTL_MS = HOUR_MS;
 /** How long after a failed or empty request the titles are not asked for again. */
-const TITLES_RETRY_MS = 60 * 1000;
+const TITLES_RETRY_MS = MINUTE_MS;
 /**
  * The longest a search waits for the titles, which only improve a name it can write without them. The request's own
  * deadline (a little over the shortest attempt the HTTP seam sends, so it makes one attempt and no retry) ends it; the
  * wait is the same bound for an `AdapterHttp` that ignores deadlines.
  */
-const TITLES_REQUEST_MS = 2_500;
-const TITLES_WAIT_MS = 3_000;
-
-/** What earlier requests of one query learned: the cursor of each page by index, and the total. */
-interface QueryPaging {
-  cursors: Map<number, string>;
-  total?: number;
-}
-
-/** The greatest page index up to `pageIndex` with a memoized cursor (page 0 needs none). */
-function nearestPage(cursors: Map<number, string>, pageIndex: number): { index: number; cursor?: string } {
-  let best: { index: number; cursor?: string } = { index: 0 };
-  for (const [index, cursor] of cursors) {
-    if (index <= pageIndex && index > best.index) best = { index, cursor };
-  }
-  return best;
-}
+const TITLES_REQUEST_MS = 2.5 * SECOND_MS;
+const TITLES_WAIT_MS = 3 * SECOND_MS;
 
 /** The longest abstract the search endpoint returns: a longer one is cut to 497 characters and "...". */
 const SEARCH_PREVIEW_CHARS = 500;
@@ -273,175 +263,34 @@ export function parsePapers(
   return { count, articles };
 }
 
-/** The line the API puts where a page of the source begins: `<!-- source-page: 001 -->`. */
-const SOURCE_PAGE_MARK = /^\s*<!-- source-page: \d+ -->\s*$/;
-/** A line of a Markdown table: it starts with a pipe, after at most three spaces. */
-const TABLE_ROW = /^ {0,3}\|/;
-/** A table row without text: only pipes and whitespace between them (`|  |  |`). */
-const EMPTY_ROW = /^[\s|]*$/;
-/** The row under a table's header: cells of dashes, with or without alignment colons (`|---|:--:|`). */
-const DELIMITER_ROW = /^ {0,3}\|(?:\s*:?-+:?\s*(?:\||$))+\s*$/;
-/** A fence that opens or closes a code block, three or more backticks or tildes; nothing inside one is touched. */
-const FENCE = /^ {0,3}(`{3,}|~{3,})/;
-
 /**
- * The body ChinaRxiv returns without what costs characters and says nothing: the `<!-- source-page: NNN -->`
- * line the API puts at the start of each source page, and table rows that hold no text. Nothing else changes.
- *
- * A table stays a table: a row with no text goes, except an empty row above a delimiter row, which is a header
- * (the API gives a table that goes on over source pages an empty header on each: chinaxiv-202609.00291 has one on
- * every one of the source pages 25 to 29, and dropping it would leave a delimiter without a header), and a table
- * with no text in any row goes whole. Where a removed line left blank lines side by side, one remains.
- * Code blocks are left as they are.
- *
- * Measured on 2026-11-28 on 22 texts (21 ChinaXiv, 1 RussiaRxiv), as the API returned them and as fetchText returns
- * them: 1,100,938 characters to 1,094,722. 20 of them had `source-page` lines (222 in all, 25 characters
- * each, and blank lines); only chinaxiv-202609.00291 had rows with no text: 6 empty headers, each over body rows with
- * text, which stay.
+ * Journal key to title, from `/publications`: one request, kept for an hour (TITLES_TTL_MS) and shared by searches that
+ * run together. It never throws and never keeps a search waiting longer than TITLES_WAIT_MS: a request that fails, a
+ * rate limit or a time-out included, leaves the list empty for a minute (TITLES_RETRY_MS), and the records then get the
+ * key written as words (see {@link readableJournal}), and are not cached (see {@link ChinaRxivApiAdapter.cacheable}).
  */
-export function cleanChinarxivText(markdown: string): string {
-  const lines = markdown.split("\n");
-  const kept: string[] = [];
-  // A line was removed since the last line that stayed: the blank lines that follow must not pile up.
-  let removed = false;
-  const keep = (line: string): void => {
-    if (line.trim() === "" && removed && (kept.length === 0 || kept[kept.length - 1]!.trim() === "")) return;
-    if (line.trim() !== "") removed = false;
-    kept.push(line);
-  };
-
-  // The fence that opened the code block we are in. Only a fence of the same character, at least as long and with nothing
-  // after it closes it: a `~~~` line inside a ``` block is code.
-  let fence: string | undefined;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]!;
-    const marker = FENCE.exec(line)?.[1];
-    if (fence === undefined && marker) {
-      fence = marker;
-      keep(line);
-      continue;
-    }
-    if (fence !== undefined) {
-      if (marker && marker[0] === fence[0] && marker.length >= fence.length && line.trim() === marker) fence = undefined;
-      keep(line);
-      continue;
-    }
-    if (SOURCE_PAGE_MARK.test(line)) {
-      removed = true;
-      continue;
-    }
-    if (!TABLE_ROW.test(line)) {
-      keep(line);
-      continue;
-    }
-    // A table: the rows from here to the first line that isn't one.
-    let end = i;
-    while (end + 1 < lines.length && TABLE_ROW.test(lines[end + 1]!)) end += 1;
-    const rows = lines.slice(i, end + 1);
-    i = end;
-    const hasText = rows.some((row) => !EMPTY_ROW.test(row) && !DELIMITER_ROW.test(row));
-    const out = hasText ? rows.filter((row, k) => !EMPTY_ROW.test(row) || DELIMITER_ROW.test(rows[k + 1] ?? "")) : [];
-    if (out.length !== rows.length) removed = true;
-    for (const row of out) keep(row);
-  }
-  return kept.join("\n").trim();
-}
-
-/** One corpus of the ChinaRxiv API. Subclasses pick the corpus; everything else is shared. */
-export abstract class ChinaRxivApiAdapter extends RestAdapter {
-  protected abstract readonly corpus: ChinaRxivCorpus;
-  /** Records carry no publication types: every one is `unknown`. */
-  readonly designMetadata = false;
-  /** The API matches a query against ChinaRxiv's English text (see the header): a Chinese or Russian one finds nothing. */
-  readonly englishOnly = true;
-
-  constructor(http: AdapterHttp = defaultHttp({ headers: chinaxivHeaders(), source: "ChinaRxiv" })) {
-    super(http);
-  }
-
-  /** The API `source` to search; the chinaxiv adapter reads `language: "ru"` as RussiaRxiv. */
-  protected sourceFor(_input: SearchInput): ChinaRxivCorpus {
-    return this.corpus;
-  }
-
-  /** Per query and page size: a cursor encodes its page size, so those never share cursors. */
-  private readonly paging = new LRUCache<string, QueryPaging>({ max: CURSOR_MEMO_MAX, ttl: CURSOR_MEMO_TTL_MS });
-
-  async search(input: SearchInput): Promise<{ count: number; ids: string[]; warning?: string }> {
-    const { offset, size } = pageWindow(input);
-    const pageIndex = offset / size;
-    // PubMed field tags mean nothing here and would be searched as words.
-    const q = withoutPubMedTags(input.query);
-    const params = new URLSearchParams({ q, limit: String(size), source: this.sourceFor(input) });
-    const from = isoDateBound(input.dateRange?.from, "from");
-    const to = isoDateBound(input.dateRange?.to, "to");
-    if (from) params.set("from_date", from);
-    if (to) params.set("to_date", to);
-    const key = params.toString();
-    let paging = this.paging.get(key);
-    if (!paging) this.paging.set(key, (paging = { cursors: new Map() }));
-    const known = paging;
-
-    const result = (count: number, ids: string[]) =>
-      count === 0 && /\S\s+\S/.test(q)
-        ? {
-            count,
-            ids,
-            warning:
-              `${this.name} matched nothing: it returns only records containing every word of the query and treats ` +
-              `AND/OR as words. Try one or two key words.`,
-            // Both corpora say this at once in a search of both: searchLiterature merges the two warnings.
-            emptyReason: "every-word" as const,
-          }
-        : { count, ids };
-    if (pageIndex > 0 && known.total !== undefined && offset >= known.total) return result(known.total, []);
-    let { index, cursor } = nearestPage(known.cursors, pageIndex);
-    const get = async (): Promise<PaperResponse> => {
-      const withCursor = new URLSearchParams(params);
-      if (cursor) withCursor.set("cursor", cursor);
-      const data = await this.http.json<PaperResponse>(`${BASE}?${withCursor.toString()}`);
-      if (data?.total != null) known.total = Number(data.total);
-      return data;
-    };
-    while (index < pageIndex) {
-      const walked = await get();
-      if (!walked?.next_cursor || offset >= (known.total ?? Infinity)) return result(parsePapers(walked).count, []);
-      cursor = walked.next_cursor;
-      index += 1;
-      known.cursors.set(index, cursor);
-    }
-    const data = await get();
-    const parsed = parsePapers(data, { publicationTitles: await this.titlesFor(data?.data ?? []) });
-    this.remember(parsed.articles);
-    if (data?.next_cursor) known.cursors.set(pageIndex + 1, data.next_cursor);
-    return result(parsed.count, parsed.articles.map((a) => a.id));
-  }
-
-  /** The journal titles by key, and until when they are kept (a failed request keeps an empty list for a short while). */
+class JournalTitles {
+  /** The titles by key, and until when they are kept (a failed request keeps an empty list for a short while). */
   private titles: { map: ReadonlyMap<string, string>; until: number } | undefined;
-  private titlesLoading: Promise<ReadonlyMap<string, string>> | undefined;
+  private loading: Promise<ReadonlyMap<string, string>> | undefined;
 
-  /**
-   * Journal key to title, from `/publications`: one request, kept for an hour (TITLES_TTL_MS) and shared by searches that
-   * run together. It never throws and never keeps a search waiting longer than TITLES_WAIT_MS: a request that fails, a
-   * rate limit or a time-out included, leaves the list empty for a minute (TITLES_RETRY_MS), and the records then get the
-   * key written as words (see {@link readableJournal}), and are not cached (see {@link cacheable}).
-   */
-  protected publicationTitles(): Promise<ReadonlyMap<string, string>> {
+  constructor(private readonly http: AdapterHttp) {}
+
+  get(): Promise<ReadonlyMap<string, string>> {
     if (this.titles && this.titles.until > Date.now()) return Promise.resolve(this.titles.map);
-    if (!this.titlesLoading) {
-      const loading = this.loadTitles();
-      this.titlesLoading = loading;
+    if (!this.loading) {
+      const loading = this.load();
+      this.loading = loading;
       // After the assignment, whatever the loader did first: a loader that settles without waiting (an `AdapterHttp` that
       // throws at once) must not clear the slot before it is set, or the list would never be asked for again.
       void loading.finally(() => {
-        if (this.titlesLoading === loading) this.titlesLoading = undefined;
+        if (this.loading === loading) this.loading = undefined;
       });
     }
-    return this.titlesLoading;
+    return this.loading;
   }
 
-  private async loadTitles(): Promise<ReadonlyMap<string, string>> {
+  private async load(): Promise<ReadonlyMap<string, string>> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const data = await Promise.race([
@@ -467,8 +316,104 @@ export abstract class ChinaRxivApiAdapter extends RestAdapter {
   }
 
   /** The journal titles when one of the records names its journal by the key alone; otherwise none, and no request. */
-  private async titlesFor(records: readonly Record_[]): Promise<ReadonlyMap<string, string>> {
-    return records.some(lacksJournalTitle) ? this.publicationTitles() : NO_TITLES;
+  async forRecords(records: readonly Record_[]): Promise<ReadonlyMap<string, string>> {
+    return records.some(lacksJournalTitle) ? this.get() : NO_TITLES;
+  }
+}
+
+/** One corpus of the ChinaRxiv API. Subclasses pick the corpus; everything else is shared. */
+export abstract class ChinaRxivApiAdapter extends RestAdapter {
+  protected abstract readonly corpus: ChinaRxivCorpus;
+  /** Records carry no publication types: every one is `unknown`. */
+  readonly designMetadata = false;
+  /** The API matches a query against ChinaRxiv's English text (see the header): a Chinese or Russian one finds nothing. */
+  readonly englishOnly = true;
+
+  constructor(http: AdapterHttp = defaultHttp({ headers: chinaxivHeaders(), source: "ChinaRxiv" })) {
+    super(http);
+  }
+
+  /** The API `source` to search; the chinaxiv adapter reads `language: "ru"` as RussiaRxiv. */
+  protected sourceFor(_input: SearchInput): ChinaRxivCorpus {
+    return this.corpus;
+  }
+
+  /** Per query and page size: a cursor encodes its page size, so those never share cursors. Positions are page indexes; page 0 needs no cursor. */
+  private readonly paging = new CursorMemo();
+  private readonly journals = new JournalTitles(this.http);
+
+  async search(input: SearchInput): Promise<{ count: number; ids: string[]; warning?: string }> {
+    const { offset, size } = pageWindow(input);
+    const pageIndex = offset / size;
+    // PubMed field tags mean nothing here and would be searched as words.
+    const q = withoutPubMedTags(input.query);
+    const params = this.searchParams(input, q, size);
+    const known = this.paging.forQuery(params.toString());
+
+    if (pageIndex > 0 && known.total !== undefined && offset >= known.total) return this.found(q, known.total, []);
+    const walk = await this.cursorAt(pageIndex, offset, params, known);
+    if ("count" in walk) return this.found(q, walk.count, []);
+    const data = await this.page(params, known, walk.cursor);
+    const parsed = parsePapers(data, { publicationTitles: await this.journals.forRecords(data?.data ?? []) });
+    this.remember(parsed.articles);
+    if (data?.next_cursor) known.cursors.set(pageIndex + 1, data.next_cursor);
+    return this.found(q, parsed.count, parsed.articles.map((a) => a.id));
+  }
+
+  /** What every request of a search shares: the query, the page size, the corpus and the dates. */
+  private searchParams(input: SearchInput, q: string, size: number): URLSearchParams {
+    const params = new URLSearchParams({ q, limit: String(size), source: this.sourceFor(input) });
+    const from = isoDateBound(input.dateRange?.from, "from");
+    const to = isoDateBound(input.dateRange?.to, "to");
+    if (from) params.set("from_date", from);
+    if (to) params.set("to_date", to);
+    return params;
+  }
+
+  /** A search's result; one that found nothing for a query of several words says why. */
+  private found(q: string, count: number, ids: string[]) {
+    return count === 0 && /\S\s+\S/.test(q)
+      ? {
+          count,
+          ids,
+          warning:
+            `${this.name} matched nothing: it returns only records containing every word of the query and treats ` +
+            `AND/OR as words. Try one or two key words.`,
+          // Both corpora say this at once in a search of both: searchLiterature merges the two warnings.
+          emptyReason: "every-word" as const,
+        }
+      : { count, ids };
+  }
+
+  /**
+   * The cursor that opens the page `pageIndex`: the API pages by cursor only, so the pages before it are read, from the
+   * nearest cursor an earlier page remembered, and each cursor reached on the way is remembered too. No cursor opens page 0.
+   * The count of the search instead when it ends before that page.
+   */
+  private async cursorAt(
+    pageIndex: number,
+    offset: number,
+    params: URLSearchParams,
+    known: QueryPaging,
+  ): Promise<{ cursor: string | undefined } | { count: number }> {
+    let { position: index, cursor } = nearestCursor(known.cursors, pageIndex) ?? { position: 0, cursor: undefined };
+    while (index < pageIndex) {
+      const walked = await this.page(params, known, cursor);
+      if (!walked?.next_cursor || offset >= (known.total ?? Infinity)) return { count: parsePapers(walked).count };
+      cursor = walked.next_cursor;
+      index += 1;
+      known.cursors.set(index, cursor);
+    }
+    return { cursor };
+  }
+
+  /** One page of the search from `cursor` (none for the first), with the total it reports kept for the pages that follow. */
+  private async page(params: URLSearchParams, known: QueryPaging, cursor: string | undefined): Promise<PaperResponse> {
+    const withCursor = new URLSearchParams(params);
+    if (cursor) withCursor.set("cursor", cursor);
+    const data = await this.http.json<PaperResponse>(`${BASE}?${withCursor.toString()}`);
+    if (data?.total != null) known.total = Number(data.total);
+    return data;
   }
 
   /**
@@ -488,12 +433,8 @@ export abstract class ChinaRxivApiAdapter extends RestAdapter {
       const key = `${this.id}:full:${id}`;
       let article: Article | undefined = this.full.get(id) ?? cache.getSummary(key) ?? undefined;
       if (!article) {
-        try {
-          article = (await this.fetchOne(id)) ?? undefined;
-        } catch {
-          article = undefined;
-        }
-        if (article && this.cacheable(article)) cache.setSummary(key, article);
+        article = await this.tryFetchOne(id);
+        if (article) this.store(cache, key, article);
       }
       if (article) {
         if (!this.full.has(id) && this.cacheable(article)) {
@@ -535,7 +476,7 @@ export abstract class ChinaRxivApiAdapter extends RestAdapter {
   protected async fetchOne(id: string): Promise<Article | null> {
     // Exact lookup by id; a `q=` text search for the id can return a different paper.
     const record = await this.http.json<Record_>(`${BASE}/${encodeURIComponent(id)}`);
-    const article = parsePapers({ data: [record] }, { complete: true, publicationTitles: await this.titlesFor([record]) }).articles[0];
+    const article = parsePapers({ data: [record] }, { complete: true, publicationTitles: await this.journals.forRecords([record]) }).articles[0];
     return article?.id === id ? article : null;
   }
 }

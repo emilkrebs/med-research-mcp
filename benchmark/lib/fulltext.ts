@@ -66,7 +66,7 @@ export async function readFulltext(id: string, fetch: FulltextFetch = defaultFet
 
 /**
  * How the library's warning opens when the records of the article are flagged: `standingNote` in
- * `src/core/fulltext.ts` writes "RETRACTED: …", "NOTICE: …" (the record is a notice, not a study) and
+ * `src/core/fulltext/standing.ts` writes "RETRACTED: …", "NOTICE: …" (the record is a notice, not a study) and
  * "EXPRESSION OF CONCERN: …", the first and the last with the notices linked to the record ("Linked
  * notice: …") after them, and joins them ahead of any other note.
  */

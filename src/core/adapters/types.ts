@@ -4,8 +4,8 @@
  * An adapter is a thin translator between one scientific database's API and the
  * library's shared `NcbiArticle` shape. `search` returns database-specific ids
  * plus a total; `fetch` turns ids into full metadata. The dispatch layer
- * (`literature.ts`) grades, merges, and de-duplicates whatever the adapters
- * return — so an adapter never grades or knows about other databases.
+ * (`literature.ts`) grades whatever the adapters return, and merges and de-duplicates it in `search/dedupe.ts` —
+ * so an adapter never grades or knows about other databases.
  */
 
 import type { Cache } from "../cache.js";

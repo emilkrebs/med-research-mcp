@@ -10,7 +10,7 @@
  *    - pdf-parse loads pdf.js's worker from a file next to itself and gets
  *      DOMMatrix from @napi-rs/canvas, a native module that can't ship in a
  *      cross-platform bundle. The worker is inlined as a data URL instead
- *      (__MED_RESEARCH_PDF_WORKER__), and src/core/fulltext.ts then installs a
+ *      (__MED_RESEARCH_PDF_WORKER__), and src/core/fulltext/pdf-to-text.ts then installs a
  *      DOMMatrix of its own.
  * 2. Packs mcpb/ into dist/med-research-mcp.mcpb via the @anthropic-ai/mcpb CLI.
  *

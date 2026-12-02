@@ -14,10 +14,11 @@
 import { createRequire } from "node:module";
 import { LRUCache } from "lru-cache";
 import type SqliteDatabase from "better-sqlite3";
+import { DAY_MS } from "./time.js";
 import type { FulltextData, Article } from "./types.js";
 
 /** Full texts expire after 30 days — the paper is stable but resolved OA URLs rot. */
-export const FULLTEXT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const FULLTEXT_TTL_MS = 30 * DAY_MS;
 
 /**
  * Summaries expire after 7 days. Abstracts don't change, but a summary's
@@ -25,7 +26,12 @@ export const FULLTEXT_TTL_MS = 30 * 24 * 60 * 60 * 1000;
  * and retractions, expressions of concern and errata can arrive at any time.
  * A cached summary must not hide a retraction for long.
  */
-export const SUMMARY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const SUMMARY_TTL_MS = 7 * DAY_MS;
+
+/** Entries a memory backend keeps per store when no `max` is given. */
+const DEFAULT_MAX_ENTRIES = 200;
+/** The file a SQLite backend opens when no `path` is given. */
+const DEFAULT_SQLITE_PATH = "./pubmed-cache.db";
 
 /**
  * Where the library keeps what it fetched. What it stores changes between versions (see
@@ -63,7 +69,7 @@ export class LRUBackend implements Cache {
   private readonly abstracts: LRUCache<string, string>;
   private readonly fulltexts: LRUCache<string, FulltextData>;
 
-  constructor(max = 200) {
+  constructor(max = DEFAULT_MAX_ENTRIES) {
     this.summaries = new LRUCache({ max, ttl: SUMMARY_TTL_MS });
     this.abstracts = new LRUCache({ max });
     // The LRU's own TTL evicts stale entries; getFulltext double-checks fetchedAt
@@ -136,7 +142,7 @@ export class NullCache implements Cache {
  * 3 (0.8.0): a summary holds the record's id under `id` (`Article.id`); summaries of earlier versions hold it
  * under `pmid` and would come back without one. The key column of the tables is `id` (`pmid` up to version 2).
  * 4 (0.8.2): a full text is kept under the source it was fetched from, and with the DOI it belongs to (see
- * `fulltextCacheKey` in fulltext.ts); earlier versions kept it under the id the caller asked with, which could
+ * `fulltextCacheKey` in fulltext/cache-keys.ts); earlier versions kept it under the id the caller asked with, which could
  * hold the text of another article, and the table has a `doi` column.
  */
 export const CACHE_FORMAT_VERSION = 4;
@@ -326,9 +332,9 @@ export class SQLiteBackend implements Cache {
 export function createCache(options: CacheOptions): Cache {
   switch (options.backend) {
     case "memory":
-      return new LRUBackend(options.max ?? 200);
+      return new LRUBackend(options.max ?? DEFAULT_MAX_ENTRIES);
     case "sqlite":
-      return new SQLiteBackend(options.path ?? "./pubmed-cache.db");
+      return new SQLiteBackend(options.path ?? DEFAULT_SQLITE_PATH);
     default: {
       const exhaustive: never = options.backend;
       throw new Error(`Unknown cache backend: ${String(exhaustive)}`);

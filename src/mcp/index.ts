@@ -14,6 +14,7 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import type { Cache } from "../core/index.js";
 import { buildCache, contactEmailWarning, createServer } from "./server.js";
+import { closeCache, onShutdownSignals } from "./shutdown.js";
 
 const contactWarning = contactEmailWarning();
 if (contactWarning) console.error(contactWarning);
@@ -22,25 +23,15 @@ if (contactWarning) console.error(contactWarning);
 const cache: Cache = buildCache();
 const server = createServer({ cache });
 
-/** Persistent backends (SQLite) expose close(); flush the DB before exiting. */
 function shutdown(signal: string): void {
-  const maybeClose = (cache as { close?: () => void }).close;
-  if (typeof maybeClose === "function") {
-    try {
-      maybeClose.call(cache);
-    } catch (err) {
-      console.error(`[med-research-mcp] error closing cache on ${signal}:`, err);
-    }
-  }
+  closeCache(cache, signal);
   process.exit(0);
 }
 
 async function main(): Promise<void> {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  for (const signal of ["SIGINT", "SIGTERM"] as const) {
-    process.on(signal, () => shutdown(signal));
-  }
+  onShutdownSignals(shutdown);
   console.error("[med-research-mcp] MCP server ready on stdio.");
 }
 

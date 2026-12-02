@@ -71,7 +71,7 @@ Because the query is narrowed, `minDesignTier` never sees the records with a `nu
 
 ### Tags on Europe PMC
 
-Europe PMC matches bare words against the full text: `tirzepatide apnea` finds 1,560 records there, and `TITLE_ABS:tirzepatide AND TITLE_ABS:apnea` 142 (2026-11-16). A query written for PubMed therefore has its field tags translated into the Europe PMC field that holds the same thing, and a tag without one removed, its words left to match anywhere. The translation is [`toEuropePmcQuery`](../src/core/adapters/util.ts); Europe PMC's own syntax passes through unchanged. ChinaXiv and RussiaRxiv send words only: they ignore tags.
+Europe PMC matches bare words against the full text: `tirzepatide apnea` finds 1,560 records there, and `TITLE_ABS:tirzepatide AND TITLE_ABS:apnea` 142 (2026-11-16). A query written for PubMed therefore has its field tags translated into the Europe PMC field that holds the same thing, and a tag without one removed, its words left to match anywhere. The translation is [`toEuropePmcQuery`](../src/core/adapters/europepmc-query.ts); Europe PMC's own syntax passes through unchanged. ChinaXiv and RussiaRxiv send words only: they ignore tags.
 
 Each translation was checked on 2026-11-16 by comparing PubMed's `esearch` (counts, record ids and `querytranslation`) with Europe PMC restricted to `SRC:MED`. Pairs of counts below are PubMed, then Europe PMC; the full list is in the comment of the function. The field names are those of Europe PMC's fields web service and Appendix 1 of its Reference Guide (version 1.51, read from dev.europepmc.org; europepmc.org's own help pages answered 403).
 
@@ -119,7 +119,7 @@ The warning names the tag as it was written and the term it followed, and says w
 | A value outside what the tag is read for | `"Clinical Trial"[pt]`, `spanish[la]`, `2024/03/15[dp]`, `de Souza MA[au]`, `0028-0836[ta]`, `PMC1[pmid]` | What the tag is read for: the publication types, the languages, a year, month or range (and `use the dateRange parameter for a day`), a surname with up to two initials, a journal name that is not an ISSN, a number. |
 | A query that cannot be parsed | `"sleep apnea[tiab] AND cpap` | `the query has an unterminated quote or unbalanced parentheses, so no tag could be read. Close every quote and parenthesis.` |
 
-The same warning is given once however often a tag repeats. A query that loses many tags gets the first five warnings and a last one that counts the rest (`3 more tags were ignored on europepmc.`), so that a long query can't fill the result. The code is [`translateForEuropePmc`](../src/core/adapters/util.ts), which returns the translated query together with each tag it removed and why, and `droppedTagWarnings`, which words them; [`toEuropePmcQuery`](../src/core/adapters/util.ts) is its query alone.
+The same warning is given once however often a tag repeats. A query that loses many tags gets the first five warnings and a last one that counts the rest (`3 more tags were ignored on europepmc.`), so that a long query can't fill the result. The code is [`translateForEuropePmc`](../src/core/adapters/europepmc-query.ts), which returns the translated query together with each tag it removed and why, and [`droppedTagWarnings`](../src/core/adapters/europepmc-query-warnings.ts), which words them; [`toEuropePmcQuery`](../src/core/adapters/europepmc-query.ts) is its query alone.
 
 ### Names with a hyphen on Europe PMC
 

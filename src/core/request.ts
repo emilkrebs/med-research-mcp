@@ -1,6 +1,7 @@
 /**
  * One upstream GET with the retries every database client shares: the NCBI
- * client (pubmed.ts) and the adapters' HTTP seam (adapters/http.ts).
+ * client (ncbi/client.ts) and the adapters' HTTP seam (adapters/http.ts); and {@link parseJson},
+ * which both read a JSON body with.
  *
  * - A 429 is waited out for the server's Retry-After, at most twice, before
  *   RATE_LIMIT reaches the caller.
@@ -21,7 +22,10 @@
 
 import { AsyncLocalStorage } from "node:async_hooks";
 import { errors, isMedResearchError, type ResearchApiException } from "./errors.js";
+import { SECOND_MS, sleep } from "./time.js";
 
+/** The timeout of each attempt unless the client sets its own: the NCBI client, the adapters' HTTP seam and Unpaywall all default to it. */
+export const DEFAULT_TIMEOUT_MS = 15 * SECOND_MS;
 /** 429s retried, after the server's Retry-After, before RATE_LIMIT reaches the caller. */
 const RATE_LIMIT_RETRIES = 2;
 /** The longest Retry-After waited out (NCBI sends 2 s); a longer one goes to the caller. */
@@ -31,11 +35,11 @@ const TRANSIENT_RETRIES = 2;
 /** Statuses that an overloaded server or a gateway in front of it sends, and that usually clear. */
 const TRANSIENT_STATUSES: ReadonlySet<number> = new Set([500, 502, 503, 504]);
 /** Wait before the first transient retry; it doubles for the next. */
-const BACKOFF_MS = 500;
+const BACKOFF_MS = SECOND_MS / 2;
 /** No retry starts later than this after the first attempt. */
-const RETRY_BUDGET_MS = 20_000;
+const RETRY_BUDGET_MS = 20 * SECOND_MS;
 /** The shortest timeout an attempt is worth sending with. */
-const MIN_ATTEMPT_MS = 2_000;
+const MIN_ATTEMPT_MS = 2 * SECOND_MS;
 
 /** When the current call must be done, in ms since the epoch; set by {@link withDeadline}. */
 const callDeadline = new AsyncLocalStorage<number>();
@@ -59,7 +63,43 @@ export interface RequestOptions {
   beforeAttempt?: () => Promise<void>;
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/** What one request came to, for {@link requestWithRetries} to decide what follows. */
+type Attempt =
+  | { kind: "ok"; body: string }
+  | { kind: "rate-limited"; retryAfter: number }
+  // A server error, a dropped connection or a body that broke off: a failure that may clear.
+  | { kind: "failed"; message: string; httpStatus?: number }
+  // The attempt's own timeout cut it short.
+  | { kind: "timed-out"; message: string };
+
+/**
+ * One GET with a timeout of `timeoutMs` for the response and its body, and what came of it. Throws for a status that
+ * won't change (404), which no retry helps.
+ */
+async function attemptOnce(url: string, options: RequestOptions, timeoutMs: number, attempt: number): Promise<Attempt> {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: ac.signal, headers: options.headers });
+    if (res.status === 429) {
+      const retryAfter = Number(res.headers.get("retry-after")) || 1;
+      await res.body?.cancel();
+      return { kind: "rate-limited", retryAfter };
+    }
+    // Read within the timeout, so that a body that stalls or breaks off is retried too.
+    if (res.ok) return { kind: "ok", body: await res.text() };
+    await res.body?.cancel();
+    const message = `${options.source} returned HTTP ${res.status}${attempt > 1 ? ` (attempt ${attempt})` : ""}`;
+    if (!TRANSIENT_STATUSES.has(res.status)) throw errors.network(message, res.status);
+    return { kind: "failed", message, httpStatus: res.status };
+  } catch (err) {
+    if (isMedResearchError(err)) throw err;
+    if (ac.signal.aborted) return { kind: "timed-out", message: `${options.source} didn't answer within ${Math.round(timeoutMs / 100) / 10} s` };
+    return { kind: "failed", message: err instanceof Error ? err.message : String(err) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
  * GET a URL and return the body of the successful response. Throws RATE_LIMIT for a 429 its
@@ -89,43 +129,33 @@ export async function requestWithRetries(url: string, options: RequestOptions): 
     const left = Math.min(attempt === 1 ? Infinity : retryDeadline - now, callLeft);
     if (left < MIN_ATTEMPT_MS) throw callLeft < MIN_ATTEMPT_MS ? errors.outOfTime(options.source, detail) : failure!;
     const timeoutMs = Math.min(options.timeoutMs, left);
-    const ac = new AbortController();
-    const timer = setTimeout(() => ac.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, { signal: ac.signal, headers: options.headers });
-      if (res.status === 429) {
-        const retryAfter = Number(res.headers.get("retry-after")) || 1;
-        await res.body?.cancel();
-        failure = errors.rateLimit(retryAfter, options.source);
-        const late = Date.now() + retryAfter * 1000 + MIN_ATTEMPT_MS > Math.min(retryDeadline, deadline);
-        if (rateLimited >= RATE_LIMIT_RETRIES || retryAfter > MAX_RETRY_WAIT_S || late) throw failure;
-        rateLimited += 1;
-        await sleep(retryAfter * 1000);
-        continue;
-      }
-      // Read within the timeout, so that a body that stalls or breaks off is retried too.
-      if (res.ok) return await res.text();
-      await res.body?.cancel();
-      const message = `${options.source} returned HTTP ${res.status}${attempt > 1 ? ` (attempt ${attempt})` : ""}`;
-      if (!TRANSIENT_STATUSES.has(res.status)) throw errors.network(message, res.status);
-      fail(message, res.status);
-    } catch (err) {
-      if (isMedResearchError(err)) throw err;
-      if (ac.signal.aborted) {
-        const message = `${options.source} didn't answer within ${Math.round(timeoutMs / 100) / 10} s`;
-        // The call's deadline, not the request's timeout, cut the attempt short.
-        if (callLeft <= timeoutMs) throw errors.outOfTime(options.source, message);
-        fail(message);
-      } else {
-        fail(err instanceof Error ? err.message : String(err));
-      }
-    } finally {
-      clearTimeout(timer);
+    const result = await attemptOnce(url, options, timeoutMs, attempt);
+    if (result.kind === "ok") return result.body;
+    if (result.kind === "rate-limited") {
+      const { retryAfter } = result;
+      failure = errors.rateLimit(retryAfter, options.source);
+      const late = Date.now() + retryAfter * SECOND_MS + MIN_ATTEMPT_MS > Math.min(retryDeadline, deadline);
+      if (rateLimited >= RATE_LIMIT_RETRIES || retryAfter > MAX_RETRY_WAIT_S || late) throw failure;
+      rateLimited += 1;
+      await sleep(retryAfter * SECOND_MS);
+      continue;
     }
+    // The call's deadline, not the request's timeout, cut the attempt short.
+    if (result.kind === "timed-out" && callLeft <= timeoutMs) throw errors.outOfTime(options.source, result.message);
+    fail(result.message, result.kind === "failed" ? result.httpStatus : undefined);
     const retryAt = Date.now() + BACKOFF_MS * 2 ** transient + MIN_ATTEMPT_MS;
     if (transient >= TRANSIENT_RETRIES || retryAt > retryDeadline) throw failure;
     if (retryAt > deadline) throw errors.outOfTime(options.source, detail);
     await sleep(BACKOFF_MS * 2 ** transient);
     transient += 1;
+  }
+}
+
+/** The JSON in a response body. Throws PARSE_FAILURE, with the parser's message, for a body that isn't JSON; `from` names the answer in the message the parser gives none for. */
+export function parseJson<T>(body: string, from: string): T {
+  try {
+    return JSON.parse(body) as T;
+  } catch (err) {
+    throw errors.parseFailure(err instanceof Error ? err.message : `invalid JSON from ${from}`);
   }
 }

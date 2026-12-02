@@ -15,7 +15,7 @@
  * the query with PUB_TYPE, as the PubMed client does with [pt], and for `unknown` and the
  * trial designs below the RCT also with NOT PUB_TYPE (see excludedPublicationTypes).
  *
- * Links (`commentCorrectionList` of `core` results; the types we map are in CORRECTION_TYPES below):
+ * Links (`commentCorrectionList` of `core` results; the types we map are in CORRECTION_LINK_TYPES below, built from LINK_TYPES in adapters/corrections.ts):
  * a preprint with a published version has "Preprint of" with the article's id (source MED), and the
  * article "Preprint in" with the preprint's (source PPR); PubMed's own pairs come through as "Update in"
  * and "Update of". They become UpdateIn and UpdateOf, as PubMed names the preprint pair (see grader.ts for
@@ -30,7 +30,7 @@
  * `TITLE_ABS:tirzepatide AND TITLE_ABS:apnea` 142 (2026-11-16). A query written for PubMed therefore has
  * its field tags translated, by toEuropePmcQuery: [tiab] to TITLE_ABS, [ti] TITLE, [au] AUTH, [pt] PUB_TYPE,
  * [ta] JOURNAL, [la] LANG, [dp] FIRST_PDATE, E_PDATE and P_PDATE, [pmid] EXT_ID with SRC:MED, each compared
- * with PubMed's esearch on live counts (2026-11-16; the numbers are in util.ts). TITLE_ABS lacks the author
+ * with PubMed's esearch on live counts (2026-11-16; the numbers are in europepmc-query.ts). TITLE_ABS lacks the author
  * keywords that PubMed's [tiab] covers: it finds 91-95% of PubMed's records and none PubMed lacks. [mh] is
  * removed with every other tag: Europe PMC has no MeSH field, KW holds MeSH headings and author keywords,
  * and PubMed explodes a heading ("Sleep Apnea Syndromes"[mh] 50,220 records, KW 17,963). Europe PMC's
@@ -77,106 +77,37 @@
  * NBK…, patents) are unique across sources, so they stay as-is.
  */
 
-import { LRUCache } from "lru-cache";
 import { defaultHttp, type AdapterHttp } from "./http.js";
 import { RestAdapter } from "./base.js";
 import type { AdapterSearchResult } from "./types.js";
-import { canonicalPmid, cleanDoi, droppedTagWarnings, first, isoDateBound, MAX_PAGED_RECORDS, pageWindow, publicationDateClause, splitAuthors, strArray, toIso1, translateForEuropePmc } from "./util.js";
-import { designPublicationTypes, excludedPublicationTypes } from "../grader.js";
-import { STUDY_TYPES } from "../types.js";
+import { splitAuthors } from "./authors.js";
+import { correctionLink, LINK_TYPES } from "./corrections.js";
+import { isoDateBound } from "./dates.js";
+import { publicationDateClause, translateForEuropePmc } from "./europepmc-query.js";
+import { droppedTagWarnings } from "./europepmc-query-warnings.js";
+import { excludedOnEuropePmc, includeType } from "./europepmc-filter.js";
+import { toIso1 } from "./language.js";
+import { CursorMemo, MAX_PAGED_RECORDS, NARROW_TO_REACH_REST, nearestCursor, pageWindow, type QueryPaging } from "./paging.js";
+import { designPublicationTypes } from "../grader.js";
+import { canonicalPmid, cleanDoi, isPmcid, isPmid } from "../ids.js";
+import { first, strArray, toArray } from "../json-fields.js";
+import { formatCount } from "../prose.js";
 import { htmlToText } from "../text.js";
-import type { Article, Correction, CorrectionType, SearchInput, StudyType } from "../types.js";
+import type { Article, Correction, CorrectionType, SearchInput } from "../types.js";
 
 const BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest/search";
-const CURSOR_MEMO_MAX = 500;
-const CURSOR_MEMO_TTL_MS = 60 * 60 * 1000;
+/** The bounds a dateRange with one end open is searched with. */
+const OPEN_DATE_FROM = "1900-01-01";
+const OPEN_DATE_TO = "3000-01-01";
 /** The most ids an `idlist` request returns. */
 const WALK_PAGE_SIZE = 1000;
 /**
  * What a page that reaches the paging limit of a search says: it has no `nextPage`, and would read as the end of the
- * results. Worded like PubMed's (pubmed.ts), but about the paging: Europe PMC itself goes on, its cursor returned records
+ * results. Worded like PubMed's (CAP_WARNING in ncbi/esearch.ts), but about the paging: Europe PMC itself goes on, its cursor returned records
  * 10,001 to 10,010 of `diabetes metformin` (2026-11-28). The limit is {@link MAX_PAGED_RECORDS}, which `searchLiterature`
  * applies to every database.
  */
-const CAP_WARNING =
-  `Paging serves only the first ${MAX_PAGED_RECORDS.toLocaleString("en-US")} records of a Europe PMC search: narrow the query ` +
-  `(more specific terms, a dateRange or a studyTypes filter) to reach the rest.`;
-
-/**
- * Europe PMC matches `PUB_TYPE:"x"` as a run of words (any case, punctuation splitting words) in any type string of a
- * record. A record carries more than NLM's types: PMC records and MEDLINE records not yet indexed have the publisher's
- * JATS article type too ("systematic-review", "review-article", "product-review", ...), which the classifier, comparing
- * whole NLM strings, gives no design. An exclusion of a design tag whose words one of them holds would drop such records
- * although the filter keeps them: `unknown` loses a Cochrane review typed only `["systematic-review", "Journal Article"]`
- * (PMID 42803656), and `clinical-trial` a record typed `["Clinical Trial", "systematic-review", "Journal Article"]`
- * (PMID 32895128), which classifies as a clinical trial (2026-11-28: `PUB_TYPE:"systematic-review" AND NOT
- * PUB_TYPE:"Systematic Review"` and `PUB_TYPE:"review-article" AND NOT PUB_TYPE:"Review"` find none). These are the
- * strings of that kind: the JATS article types (https://jats.nlm.nih.gov/publishing/tag-library/1.3/attribute/article-type.html,
- * checked 2026-11-28) and the other type strings sampled from Europe PMC that hold the words of a design tag but are none,
- * among them NLM's Clinical Trial Protocol, Book Review and Scientific Integrity Review. The sample is not the whole index,
- * so a string of this kind that no record of it showed could still match: the post-filter drops the records such an
- * exclusion lets through, and says so, while one it wrongly drops is lost.
- */
-const OTHER_TYPES: readonly string[] = [
-  // NLM publication types that are no design (not in the classifier's design tags)
-  "Clinical Trial Protocol",
-  "Book Review",
-  "Scientific Integrity Review",
-  // JATS article types and other publisher strings
-  "book-review",
-  "product-review",
-  "review-article",
-  "systematic-review",
-];
-
-/** The words of a type string or tag name: lower case, split at anything that is not a letter or a digit. */
-const typeWords = (type: string): string[] => type.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-
-/** Whether Europe PMC's phrase search for the name `name` finds the type string `type`: its words are a run of the string's. */
-function phraseFinds(name: string, type: string): boolean {
-  const hay = typeWords(type);
-  const needle = typeWords(name);
-  return hay.some((_, i) => needle.every((word, j) => hay[i + j] === word));
-}
-
-/** The publication types Europe PMC is asked to leave out for a filter: {@link excludedPublicationTypes}, less those it can't phrase. */
-export function excludedOnEuropePmc(studyTypes?: readonly StudyType[], minDesignTier?: number): string[] {
-  const everyDesign = designPublicationTypes(STUDY_TYPES.filter((t) => t !== "unknown")) ?? [];
-  let names = excludedPublicationTypes(studyTypes, minDesignTier).filter((name) => !OTHER_TYPES.some((type) => phraseFinds(name, type)));
-  // A phrase also finds the longer design names that hold it ("Meta-Analysis" finds "Network Meta-Analysis"): when one of
-  // those is not excluded, the phrase can't be either, as it would take the records of a design the filter keeps.
-  for (let before = -1; before !== names.length; ) {
-    before = names.length;
-    names = names.filter((name) => everyDesign.every((other) => other === name || !phraseFinds(name, other) || names.includes(other)));
-  }
-  return names;
-}
-
-/**
- * The tag a filter asks for. "Clinical Trial" is asked for less the protocols, which are most of what it finds on a topic
- * with few trials: 7 of the 10 records of `tirzepatide apnea` for clinical-trial were protocols (2026-11-27). That loses no
- * record the filter keeps: no protocol carries the tag itself (PubMed: none of the 24,577 `"Clinical Trial Protocol"[pt:noexp]`
- * records has `"Clinical Trial"[pt:noexp]`, and all 24,574 protocols of Europe PMC are MEDLINE records), and the other trial
- * types are asked for by clauses of their own.
- */
-function includeType(type: string): string {
-  return type === "Clinical Trial" ? `(PUB_TYPE:"Clinical Trial" AND NOT PUB_TYPE:"Clinical Trial Protocol")` : `PUB_TYPE:"${type}"`;
-}
-
-/** What earlier requests of one query learned: the `cursorMark` at each position, and the hit count. */
-interface QueryPaging {
-  cursors: Map<number, string>;
-  count?: number;
-}
-
-/** The cursor at the greatest memoized position up to `offset` (position 0 is `*`). */
-function nearestCursor(cursors: Map<number, string>, offset: number): { position: number; cursor: string } {
-  let best = { position: 0, cursor: "*" };
-  for (const [position, cursor] of cursors) {
-    if (position <= offset && position > best.position) best = { position, cursor };
-  }
-  return best;
-}
+const CAP_WARNING = `Paging serves only the first ${formatCount(MAX_PAGED_RECORDS)} records of a Europe PMC search: ${NARROW_TO_REACH_REST}`;
 
 interface EpmcResult {
   id?: string;
@@ -204,27 +135,23 @@ interface EpmcResult {
 }
 
 /**
- * Europe PMC link types (lower case) → PubMed CommentsCorrections RefType names. "Preprint of" and
- * "Preprint in" are Europe PMC's names for what PubMed calls UpdateIn (the preprint, linking its published
- * article) and UpdateOf (the article, linking its preprint); see the header.
+ * Europe PMC link types (lower case) → PubMed CommentsCorrections RefType names: the types PubMed's esummary names (see
+ * {@link LINK_TYPES}), and "Preprint of" and "Preprint in", Europe PMC's names for what PubMed calls UpdateIn (the preprint,
+ * linking its published article) and UpdateOf (the article, linking its preprint); see the header.
  */
-const CORRECTION_TYPES: Record<string, CorrectionType> = {
-  "retraction in": "RetractionIn",
-  "expression of concern in": "ExpressionOfConcernIn",
-  "erratum in": "ErratumIn",
-  "update in": "UpdateIn",
-  "preprint of": "UpdateIn",
-  "update of": "UpdateOf",
-  "preprint in": "UpdateOf",
-};
+const CORRECTION_LINK_TYPES: ReadonlyMap<string, CorrectionType> = new Map<string, CorrectionType>([
+  ...LINK_TYPES,
+  ["preprint of", "UpdateIn"],
+  ["preprint in", "UpdateOf"],
+]);
 
 function toCorrections(list: EpmcResult["commentCorrectionList"]): Correction[] {
   const out: Correction[] = [];
-  for (const c of [list?.commentCorrection ?? []].flat()) {
-    const type = CORRECTION_TYPES[(first(c?.type) ?? "").toLowerCase()];
+  for (const c of toArray(list?.commentCorrection)) {
+    const type = CORRECTION_LINK_TYPES.get((first(c?.type) ?? "").toLowerCase());
     if (!type) continue;
     const id = first(c?.id);
-    const link: Correction = { type, ...(id ? { id: toEpmcId(first(c?.source) ?? "MED", id) } : {}) };
+    const link = correctionLink(type, id ? toEpmcId(first(c?.source) ?? "MED", id) : undefined);
     // Europe PMC types that map to one RefType may name one link twice.
     if (!out.some((o) => o.type === link.type && o.id === link.id)) out.push(link);
   }
@@ -239,7 +166,7 @@ interface EpmcResponse {
 
 /** The id we key a record on: `SRC:id` for numeric non-PubMed ids, the raw id otherwise. */
 export function toEpmcId(source: string, id: string): string {
-  return source !== "MED" && /^\d+$/.test(id) ? `${source}:${id}` : id;
+  return source !== "MED" && isPmid(id) ? `${source}:${id}` : id;
 }
 
 /** Europe PMC query matching exactly the record behind an id produced by `toEpmcId` (any case). */
@@ -247,8 +174,8 @@ export function exactIdQuery(id: string): string {
   const prefixed = /^([A-Z]{3}):(\d+)$/i.exec(id);
   if (prefixed) return `EXT_ID:${prefixed[2]} AND SRC:${prefixed[1]!.toUpperCase()}`;
   if (/^PPR\d+$/i.test(id)) return `EXT_ID:${id.toUpperCase()} AND SRC:PPR`;
-  if (/^PMC\d+$/i.test(id)) return `PMCID:${id.toUpperCase()}`;
-  if (/^\d+$/.test(id)) return `EXT_ID:${id} AND SRC:MED`;
+  if (isPmcid(id)) return `PMCID:${id.toUpperCase()}`;
+  if (isPmid(id)) return `EXT_ID:${id} AND SRC:MED`;
   // Non-numeric ids from other sources can't collide with a PMID, so no SRC clause.
   return `EXT_ID:"${id.replace(/"/g, "")}"`;
 }
@@ -307,8 +234,8 @@ function toArticle(r: EpmcResult): Article | null {
   if (epubDate) article.epubDate = epubDate;
   if (doi) article.doi = doi;
   const pmcid = first(r.pmcid);
-  if (pmcid && /^PMC\d+$/i.test(pmcid)) article.pmcid = pmcid.toUpperCase();
-  const mesh = [r.meshHeadingList?.meshHeading ?? []].flat().map((h) => first(h?.descriptorName)).filter((m) => m != null);
+  if (pmcid && isPmcid(pmcid)) article.pmcid = pmcid.toUpperCase();
+  const mesh = toArray(r.meshHeadingList?.meshHeading).map((h) => first(h?.descriptorName)).filter((m) => m != null);
   if (mesh.length > 0) article.meshHeadings = mesh;
   if (articleTypes.length > 0) article.articleTypes = articleTypes;
   const corrections = toCorrections(r.commentCorrectionList);
@@ -328,6 +255,30 @@ export function parseEuropePmc(data: EpmcResponse): { count: number; articles: A
   return { count, articles };
 }
 
+/**
+ * The Europe PMC query for a search: the PubMed query, translated, narrowed by what the filter asks for and leaves out and
+ * by the dateRange.
+ */
+function buildQuery(query: string, input: SearchInput, types: string[] | null, excluded: string[]): string {
+  const clauses: string[] = [];
+  if (types) clauses.push(`(${types.map(includeType).join(" OR ")})`);
+  const from = isoDateBound(input.dateRange?.from, "from");
+  const to = isoDateBound(input.dateRange?.to, "to");
+  // The date clause comes in parentheses from its helper (it is an OR of three fields), so it is not wrapped again.
+  if (from || to) clauses.push(publicationDateClause(from ?? OPEN_DATE_FROM, to ?? OPEN_DATE_TO));
+  if (excluded.length > 0) clauses.push(`NOT (${excluded.map((t) => `PUB_TYPE:"${t}"`).join(" OR ")})`);
+  // Each clause and the query are in parentheses, so that a clause filters the whole query and not just the last operand of an OR in it.
+  return clauses.length > 0 ? [`(${query})`, ...clauses].join(" AND ") : query;
+}
+
+/** What every request of a search shares: its query (`query` is the translated one) and its sort. */
+function searchParams(input: SearchInput, query: string, types: string[] | null): URLSearchParams {
+  const excluded = excludedOnEuropePmc(input.studyTypes, input.minDesignTier);
+  const params = new URLSearchParams({ query: buildQuery(query, input, types, excluded), format: "json" });
+  if (input.sort === "date") params.set("sort", "FIRST_PDATE_D desc");
+  return params;
+}
+
 export class EuropePmcAdapter extends RestAdapter {
   readonly id = "europepmc";
   readonly name = "Europe PMC";
@@ -336,19 +287,8 @@ export class EuropePmcAdapter extends RestAdapter {
     super(http);
   }
 
-  private buildQuery(query: string, input: SearchInput, types: string[] | null, excluded: string[]): string {
-    const clauses: string[] = [];
-    if (types) clauses.push(`(${types.map(includeType).join(" OR ")})`);
-    const from = isoDateBound(input.dateRange?.from, "from");
-    const to = isoDateBound(input.dateRange?.to, "to");
-    // The date clause comes in parentheses from its helper (it is an OR of three fields), so it is not wrapped again.
-    if (from || to) clauses.push(publicationDateClause(from ?? "1900-01-01", to ?? "3000-01-01"));
-    if (excluded.length > 0) clauses.push(`NOT (${excluded.map((t) => `PUB_TYPE:"${t}"`).join(" OR ")})`);
-    // Each clause and the query are in parentheses, so that a clause filters the whole query and not just the last operand of an OR in it.
-    return clauses.length > 0 ? [`(${query})`, ...clauses].join(" AND ") : query;
-  }
-
-  private readonly paging = new LRUCache<string, QueryPaging>({ max: CURSOR_MEMO_MAX, ttl: CURSOR_MEMO_TTL_MS });
+  /** Per query and sort: what its earlier pages learned, so that a later page starts from the nearest `cursorMark` (positions are record offsets). */
+  private readonly paging = new CursorMemo();
 
   /**
    * The ids of the page asked for and the count of the search. A page that reaches the {@link MAX_PAGED_RECORDS}th record of
@@ -364,44 +304,56 @@ export class EuropePmcAdapter extends RestAdapter {
     const tagWarnings = droppedTagWarnings(dropped);
     const result = (count: number, ids: string[]): AdapterSearchResult => ({ count, ids, ...(tagWarnings.length > 0 ? { warnings: tagWarnings } : {}) });
     const { offset, size } = pageWindow(input);
-    const excluded = excludedOnEuropePmc(input.studyTypes, input.minDesignTier);
-    const base = new URLSearchParams({ query: this.buildQuery(query, input, types, excluded), format: "json" });
-    if (input.sort === "date") base.set("sort", "FIRST_PDATE_D desc");
-    const key = base.toString();
-    let paging = this.paging.get(key);
-    if (!paging) this.paging.set(key, (paging = { cursors: new Map() }));
-    const known = paging;
+    const base = searchParams(input, query, types);
+    const known = this.paging.forQuery(base.toString());
 
-    if (offset > 0 && known.count !== undefined && offset >= known.count) return result(known.count, []);
-    let { position, cursor } = nearestCursor(known.cursors, offset);
-    const get = async (resultType: string, pageSize: number): Promise<EpmcResponse> => {
-      const params = new URLSearchParams(base);
-      params.set("resultType", resultType);
-      params.set("pageSize", String(pageSize));
-      params.set("cursorMark", cursor);
-      const data = await this.http.json<EpmcResponse>(`${BASE}?${params.toString()}`);
-      if (data?.hitCount != null) known.count = Number(data.hitCount);
-      return data;
-    };
-    while (position < offset) {
-      const step = Math.min(WALK_PAGE_SIZE, offset - position);
-      const data = await get("idlist", step);
-      const got = data?.resultList?.result?.length ?? 0;
-      const next = data?.nextCursorMark;
-      if (got < step || !next || next === cursor || offset >= (known.count ?? Infinity)) {
-        return result(known.count ?? 0, []);
-      }
-      position += got;
-      cursor = next;
-      known.cursors.set(position, cursor);
-    }
-    const data = await get("core", size);
+    if (offset > 0 && known.total !== undefined && offset >= known.total) return result(known.total, []);
+    const cursor = await this.cursorAt(offset, base, known);
+    if (cursor === undefined) return result(known.total ?? 0, []);
+    const data = await this.page(base, known, "core", size, cursor);
     const { count, articles } = parseEuropePmc(data);
     this.remember(articles);
     const next = data?.nextCursorMark;
     if (next && next !== cursor) known.cursors.set(offset + (data?.resultList?.result?.length ?? 0), next);
     const capped = offset + size >= MAX_PAGED_RECORDS && count > offset + size;
     return { ...result(count, articles.map((a) => a.id)), ...(capped ? { warning: CAP_WARNING } : {}) };
+  }
+
+  /**
+   * The `cursorMark` that opens the page at record `offset`: the API pages by cursor only, so the records before it are
+   * read as ids, from the nearest cursor an earlier page remembered, and each cursor reached on the way is remembered too.
+   * Undefined when the search ends before `offset`.
+   */
+  private async cursorAt(offset: number, base: URLSearchParams, known: QueryPaging): Promise<string | undefined> {
+    let { position, cursor } = nearestCursor(known.cursors, offset) ?? { position: 0, cursor: "*" };
+    while (position < offset) {
+      const step = Math.min(WALK_PAGE_SIZE, offset - position);
+      const data = await this.page(base, known, "idlist", step, cursor);
+      const got = data?.resultList?.result?.length ?? 0;
+      const next = data?.nextCursorMark;
+      if (got < step || !next || next === cursor || offset >= (known.total ?? Infinity)) return undefined;
+      position += got;
+      cursor = next;
+      known.cursors.set(position, cursor);
+    }
+    return cursor;
+  }
+
+  /** One page of the search from `cursor`, with the total it reports kept for the pages that follow. */
+  private async page(base: URLSearchParams, known: QueryPaging, resultType: string, pageSize: number, cursor: string): Promise<EpmcResponse> {
+    const params = new URLSearchParams(base);
+    params.set("resultType", resultType);
+    params.set("pageSize", String(pageSize));
+    params.set("cursorMark", cursor);
+    const data = await this.http.json<EpmcResponse>(`${BASE}?${params.toString()}`);
+    if (data?.hitCount != null) known.total = Number(data.hitCount);
+    return data;
+  }
+
+  /** The first `pageSize` `core` results of a query that is a lookup, not a search that pages. */
+  private lookup(query: string, pageSize: number): Promise<EpmcResponse> {
+    const params = new URLSearchParams({ query, format: "json", resultType: "core", pageSize: String(pageSize) });
+    return this.http.json<EpmcResponse>(`${BASE}?${params.toString()}`);
   }
 
   /**
@@ -412,7 +364,7 @@ export class EuropePmcAdapter extends RestAdapter {
    */
   normalizeId(id: string): string {
     const pmid = canonicalPmid(id);
-    return /^\d+$/.test(pmid) ? pmid : pmid.toUpperCase();
+    return isPmid(pmid) ? pmid : pmid.toUpperCase();
   }
 
   /**
@@ -422,8 +374,7 @@ export class EuropePmcAdapter extends RestAdapter {
    */
   async fetchByDoi(doi: string): Promise<Article | null> {
     // A quote or backslash would end the phrase; a DOI that has one finds no record, as a DOI that is not one does.
-    const params = new URLSearchParams({ query: `DOI:"${doi.replace(/["\\]/g, "")}"`, format: "json", resultType: "core", pageSize: "5" });
-    const data = await this.http.json<EpmcResponse>(`${BASE}?${params.toString()}`);
+    const data = await this.lookup(`DOI:"${doi.replace(/["\\]/g, "")}"`, 5);
     const wanted = doi.toLowerCase();
     return parseEuropePmc(data).articles.find((a) => a.doi?.toLowerCase() === wanted) ?? null;
   }
@@ -431,11 +382,9 @@ export class EuropePmcAdapter extends RestAdapter {
   protected async fetchOne(id: string): Promise<Article | null> {
     // A bare-id query is a full-text search for that number and returns unrelated
     // papers, so look the record up by EXT_ID + SRC and only accept an exact match.
-    const params = new URLSearchParams({ query: exactIdQuery(id), format: "json", resultType: "core", pageSize: "1" });
-    const data = await this.http.json<EpmcResponse>(`${BASE}?${params.toString()}`);
-    const article = parseEuropePmc(data).articles[0];
+    const article = parseEuropePmc(await this.lookup(exactIdQuery(id), 1)).articles[0];
     if (!article) return null;
     // A PMCID query returns the record under its PubMed id; anything else must match.
-    return article.id.toUpperCase() === id.toUpperCase() || /^PMC\d+$/i.test(id) ? article : null;
+    return article.id.toUpperCase() === id.toUpperCase() || isPmcid(id) ? article : null;
   }
 }

@@ -23,6 +23,9 @@ export const ADAPTERS: Record<string, DatabaseAdapter> = {
 
 const normalize = (id: string): string => id.trim().toLowerCase();
 
+/** The adapter of a normalized id; undefined for any other, a property of Object such as "constructor" included. */
+const lookup = (id: string): DatabaseAdapter | undefined => (Object.hasOwn(ADAPTERS, id) ? ADAPTERS[id] : undefined);
+
 /**
  * Resolve database ids to adapters, ignoring case. Empty/omitted or a list
  * containing "all" returns every adapter (the fan-out case); unknown ids are
@@ -31,12 +34,12 @@ const normalize = (id: string): string => id.trim().toLowerCase();
 export function getAdapters(ids?: string[]): DatabaseAdapter[] {
   const wanted = (ids ?? []).map(normalize);
   if (wanted.length === 0 || wanted.includes("all")) return Object.values(ADAPTERS);
-  return wanted.map((id) => ADAPTERS[id]).filter((a): a is DatabaseAdapter => Boolean(a));
+  return wanted.map(lookup).filter((a): a is DatabaseAdapter => Boolean(a));
 }
 
 /** Resolve a single adapter by id, ignoring case, or undefined if unknown. */
 export function getAdapter(id: string): DatabaseAdapter | undefined {
-  return ADAPTERS[normalize(id)];
+  return lookup(normalize(id));
 }
 
 /**
@@ -48,10 +51,10 @@ export function adaptersFor(database: string | string[] | undefined): DatabaseAd
   if (database == null) return [ADAPTERS.pubmed!];
   const ids = (Array.isArray(database) ? database : [database]).map(normalize);
   if (ids.length === 0) throw emptyDatabaseList();
-  const unknown = ids.filter((id) => id !== "all" && !ADAPTERS[id]);
+  const unknown = ids.filter((id) => id !== "all" && !lookup(id));
   if (unknown.length > 0) throw unknownDatabase(unknown);
   if (ids.includes("all")) return Object.values(ADAPTERS);
-  return [...new Set(ids)].map((id) => ADAPTERS[id]!);
+  return [...new Set(ids)].map((id) => lookup(id)!);
 }
 
 /** What a caller that sent a `database` list with no entry is told, by the core and by the MCP schema alike. */

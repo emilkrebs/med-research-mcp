@@ -9,7 +9,7 @@
  * already returns `id`.
  */
 
-import { isPmidRecord } from "../core/adapters/util.js";
+import { isPmidRecord } from "../core/ids.js";
 import type { Article } from "../core/types.js";
 
 /** An article as the tools print it: `id` first, and `pmid` (the same) only when the id is a PMID. */

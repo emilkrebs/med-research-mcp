@@ -58,6 +58,9 @@ export function isMedResearchError(value: unknown): value is ResearchApiExceptio
   return value instanceof ResearchApiException;
 }
 
+/** How much of a caller's value an error message quotes: a longer one is cut to this many characters. */
+const QUOTED_MAX_CHARS = 200;
+
 export const errors = {
   /** @param source the database that answered 429, named in the message. */
   rateLimit(retryAfter = 1, source = "PubMed"): ResearchApiException {
@@ -152,7 +155,7 @@ export const errors = {
 
   /** A `doi` that isn't one (a record's url, say) where the id can't be resolved without it. */
   notADoi(value: string): ResearchApiException {
-    const shown = JSON.stringify(value.length > 200 ? `${value.slice(0, 200)}…` : value);
+    const shown = JSON.stringify(value.length > QUOTED_MAX_CHARS ? `${value.slice(0, QUOTED_MAX_CHARS)}…` : value);
     return errors.invalidInput(
       `doi ${shown} is not a DOI. A DOI starts with 10. and a number, then a slash ("10.1234/abc"), alone or as a ` +
         `doi.org/10.1234/abc link (https:// optional). A record's url or originalUrl is not a doi: pass the doi field of the ` +

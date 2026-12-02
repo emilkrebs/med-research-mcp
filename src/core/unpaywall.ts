@@ -9,11 +9,15 @@
  */
 
 import { LRUCache } from "lru-cache";
+import { DEFAULT_TIMEOUT_MS } from "./request.js";
+import { DAY_MS } from "./time.js";
 import { contactEmail, envSetting, PROJECT_CONTACT_EMAIL, PROJECT_TOOL, USER_AGENT } from "./version.js";
 
 const UNPAYWALL_BASE = "https://api.unpaywall.org/v2";
 /** How long an answer is reused: a DOI's open-access copies change over weeks, not minutes. */
-const DEFAULT_ANSWER_TTL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_ANSWER_TTL_MS = DAY_MS;
+/** Most answers kept at once; the least recently used is dropped first. */
+const ANSWER_CACHE_MAX = 500;
 
 /** A single open-access location as reported by Unpaywall. */
 interface OaLocation {
@@ -82,9 +86,9 @@ export class UnpaywallClient {
       config.email === undefined && envSetting("MED_RESEARCH_UNPAYWALL") === "0"
         ? undefined
         : contactEmail(config.email, ["MED_RESEARCH_UNPAYWALL_EMAIL", "NCBI_EMAIL"], config.tool ?? PROJECT_TOOL);
-    this.timeoutMs = config.timeoutMs ?? 15_000;
+    this.timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const ttl = config.answerTtlMs ?? DEFAULT_ANSWER_TTL_MS;
-    this.answers = ttl > 0 ? new LRUCache({ max: 500, ttl }) : null;
+    this.answers = ttl > 0 ? new LRUCache({ max: ANSWER_CACHE_MAX, ttl }) : null;
   }
 
   /** Whether the client makes requests: false when Unpaywall is turned off or there is no email to send. */

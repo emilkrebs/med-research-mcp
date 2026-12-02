@@ -1106,7 +1106,7 @@ const withoutBroad = (warning: string | undefined): string | undefined =>
   warning?.replace(/^PubMed matched [\d,]+ records, so the query is broad:.*?a studyTypes filter\. ?/, "") || undefined;
 
 // esearch reports a term found in no record under errorlist.phrasesnotfound (checked live 2026-11-16, see the comment
-// on UnknownTerms in pubmed.ts): in a query of plain words it drops the word, in a quoted, tagged or ANDed one it keeps it.
+// on UnknownTerms in ncbi/unknown-terms.ts): in a query of plain words it drops the word, in a quoted, tagged or ANDed one it keeps it.
 describe("esearch: words that no record contains", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -1180,7 +1180,7 @@ describe("esearch: words that no record contains", () => {
 });
 
 // A quoted term esearch can't find is reported under warninglist.quotedphrasesnotfound, with its quotes and its field tag
-// (checked live 2026-11-16, see the comment on UnknownTerms in pubmed.ts). The answers below are those it returned, trimmed to
+// (checked live 2026-11-16, see the comment on UnknownTerms in ncbi/unknown-terms.ts). The answers below are those it returned, trimmed to
 // the fields the client reads; `phrasesignored` was empty in all of them.
 describe("esearch: quoted terms that no record contains", () => {
   afterEach(() => {

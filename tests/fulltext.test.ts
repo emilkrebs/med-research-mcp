@@ -1305,7 +1305,7 @@ describe("fetchFulltext — the record's standing, said first", () => {
   });
 
   it("knows an expression of concern, and the notice's id, from the esummary it makes anyway for a PMID given alone", async () => {
-    // esummary's references (see ESUMMARY_REFTYPES in pubmed.ts): PMID 27578231 has no type that marks its expression of concern, only the link.
+    // esummary's references (see LINK_TYPES in adapters/corrections.ts): PMID 27578231 has no type that marks its expression of concern, only the link.
     const cache = new LRUBackend();
     const summary = { ...ESUMMARY, corrections: [{ type: "ExpressionOfConcernIn" as const, id: "42781840" }] };
     const onEfetch = vi.fn();

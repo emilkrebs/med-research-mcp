@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { EuropePmcAdapter, exactIdQuery, parseEuropePmc, toEpmcId } from "../src/core/adapters/europepmc";
-import { publicationDateClause, toEuropePmcQuery } from "../src/core/adapters/util";
+import { publicationDateClause, toEuropePmcQuery } from "../src/core/adapters/europepmc-query";
 import type { AdapterHttp } from "../src/core/adapters/http";
 import { LRUBackend } from "../src/core/cache";
 import { errors } from "../src/core/errors";

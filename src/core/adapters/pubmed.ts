@@ -8,10 +8,10 @@
  */
 
 import type { Cache } from "../cache.js";
+import { canonicalPmid } from "../ids.js";
 import { fetchPubMed, NcbiClient } from "../pubmed.js";
 import type { Article, SearchInput } from "../types.js";
 import type { DatabaseAdapter } from "./types.js";
-import { canonicalPmid } from "./util.js";
 
 export class PubMedAdapter implements DatabaseAdapter {
   readonly id = "pubmed";

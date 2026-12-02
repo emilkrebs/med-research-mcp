@@ -12,6 +12,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import type { Cache, NcbiClient, UnpaywallClient } from "../core/index.js";
+import { SECOND_MS } from "../core/time.js";
 import { createServer } from "../mcp/server.js";
 
 /**
@@ -19,7 +20,7 @@ import { createServer } from "../mcp/server.js";
  * that answers 504 itself when a call takes too long (nginx's proxy_read_timeout, for one, defaults
  * to 60 s), and an answer with the databases that did respond beats that.
  */
-const CALL_BUDGET_MS = 30_000;
+const CALL_BUDGET_MS = 30 * SECOND_MS;
 
 export interface McpHandlerDeps {
   /** Process-wide cache, shared by every request's tool calls. */
