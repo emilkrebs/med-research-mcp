@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * Hosted entry point: the three literature_* tools over the MCP Streamable
- * HTTP transport, as one long-running Node process behind a TLS reverse proxy.
+ * Hosted entry point: the server's tools over the MCP Streamable HTTP
+ * transport, as one long-running Node process behind a TLS reverse proxy.
  *
- * Shared state (cache, NCBI rate limiter) is built once here and injected into
- * every request's server (handler.ts), so the NCBI rate limit and the cache
- * span all requests. Routing, auth, per-IP rate limiting, the global
- * concurrency cap and body limits live in this file; ./limits.ts holds the
- * primitives and ./handler.ts the transport lifecycle.
+ * Shared state (cache, the NCBI and ClinicalTrials.gov rate limiters) is built
+ * once here and injected into every request's server (handler.ts), so the rate
+ * limits and the cache span all requests. Routing, auth, per-IP rate limiting,
+ * the global concurrency cap and body limits live in this file; ./limits.ts
+ * holds the primitives and ./handler.ts the transport lifecycle.
  *
  * One line per request is logged to stderr — method, path, status, duration,
  * client IP truncated to /24 (IPv4) or /48 (IPv6). Never bodies, query text,
@@ -16,7 +16,7 @@
 
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer as createNodeHttpServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { NcbiClient, UnpaywallClient, type Cache } from "../core/index.js";
+import { ClinicalTrialsClient, NcbiClient, UnpaywallClient, type Cache } from "../core/index.js";
 import { HOUR_MS } from "../core/time.js";
 import { buildCache, contactEmailWarning, packageVersion } from "../mcp/server.js";
 import { closeCache, onShutdownSignals } from "../mcp/shutdown.js";
@@ -137,12 +137,14 @@ export interface HttpServerDeps {
   ncbi: NcbiClient;
   /** Process-wide Unpaywall client, so all requests reuse its answers. Defaults to a new one per request. */
   unpaywall?: UnpaywallClient;
+  /** Process-wide ClinicalTrials.gov client, so all requests share its pacing. Defaults to one per HTTP server. */
+  trials?: ClinicalTrialsClient;
   config: HttpConfig;
 }
 
 /** What the request steps of one server share: its dependencies, the version /health reports, and the limiters. */
 interface RequestState {
-  deps: HttpServerDeps;
+  deps: HttpServerDeps & { trials: ClinicalTrialsClient };
   version: string;
   rateLimiter: TokenBucketLimiter;
   concurrency: ConcurrencyLimiter;
@@ -160,7 +162,7 @@ function requestPath(req: IncomingMessage): string {
 export function createHttpServer(deps: HttpServerDeps): Server {
   const { config } = deps;
   const state: RequestState = {
-    deps,
+    deps: { ...deps, trials: deps.trials ?? new ClinicalTrialsClient() },
     version: packageVersion(),
     rateLimiter: new TokenBucketLimiter(config.ratePerMin, config.burst),
     concurrency: new ConcurrencyLimiter(config.maxConcurrency, MAX_QUEUE),
@@ -236,6 +238,7 @@ async function postMcp(state: RequestState, req: IncomingMessage, res: ServerRes
       cache: state.deps.cache,
       ncbi: state.deps.ncbi,
       unpaywall: state.deps.unpaywall,
+      trials: state.deps.trials,
       allowedHosts: config.allowedHosts,
     });
   } finally {

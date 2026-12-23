@@ -2,10 +2,12 @@
 /**
  * Thin MCP adapter over the med-research-mcp core library.
  *
- * Exposes three stdio tools:
+ * Exposes five stdio tools:
  *   - literature_search   — multi-database search, study designs labeled from NLM metadata (no LLM calls)
  *   - literature_fetch    — fetch full metadata + abstracts for given ids, graded like search results
  *   - literature_fulltext — resolve and return an article's full text as markdown
+ *   - trials_search       — ClinicalTrials.gov registrations: plans and status, never graded as evidence
+ *   - trials_fetch        — whole registrations for given NCT ids
  *
  * All logic lives in ../core; the server is built in ./server.ts. This file is
  * only the CLI: env warnings, stdio transport, and signal handling.

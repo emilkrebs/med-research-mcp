@@ -7,12 +7,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { LRUBackend, NcbiClient } from "../src/core/index.js";
+import { ClinicalTrialsClient, LRUBackend, NcbiClient } from "../src/core/index.js";
 import { packageVersion } from "../src/mcp/server.js";
 import { createHttpServer, loadConfig, scheduleVacuum, type HttpConfig } from "../src/http/index.js";
 
 const VERSION = packageVersion();
-const TOOL_NAMES = ["literature_fetch", "literature_fulltext", "literature_search"];
+const TOOL_NAMES = ["literature_fetch", "literature_fulltext", "literature_search", "trials_fetch", "trials_search"];
 
 const BASE_CONFIG: HttpConfig = {
   port: 0,
@@ -78,7 +78,7 @@ describe("http transport", () => {
     expect(data.result.serverInfo.version).toBe(VERSION);
   });
 
-  it("tools/list returns exactly the three tool names", async () => {
+  it("tools/list returns exactly the five tool names", async () => {
     const { server, url } = await startServer();
     running.push(server);
 
@@ -86,6 +86,27 @@ describe("http transport", () => {
     expect(res.status).toBe(200);
     const data = (await res.json()) as { result: { tools: Array<{ name: string }> } };
     expect(data.result.tools.map((t) => t.name).sort()).toEqual(TOOL_NAMES);
+  });
+
+  it("sends every request's trial calls through the client it was given", async () => {
+    const urls: string[] = [];
+    const trials = new ClinicalTrialsClient({
+      json: async <T>(url: string) => {
+        urls.push(url);
+        return { studies: [] } as T;
+      },
+      text: async () => "",
+    });
+    const server = createHttpServer({ cache: new LRUBackend(), ncbi: new NcbiClient(), trials, config: BASE_CONFIG });
+    running.push(server);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+    const res = await rpc(url, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "trials_fetch", arguments: { ids: ["NCT99999999"] } } });
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { result: { content: { text: string }[] } };
+    expect(JSON.parse(data.result.content[0]!.text)).toMatchObject({ trials: [], missing: ["NCT99999999"] });
+    expect(urls).toHaveLength(1);
   });
 
   it("GET /health returns 200 with the version", async () => {

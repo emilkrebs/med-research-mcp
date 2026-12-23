@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { LRUBackend, NcbiClient, PROJECT_CONTACT_EMAIL, isPmidRecord } from "../src/core/index.js";
+import { ClinicalTrialsClient, LRUBackend, NcbiClient, PROJECT_CONTACT_EMAIL, isPmidRecord } from "../src/core/index.js";
 import { parseChinaRXiv, parseEuropePmc } from "../src/core/index.js";
 import { fulltextCacheKey } from "../src/core/fulltext.js";
 import { printedArticle, printedResult } from "../src/mcp/output.js";
@@ -16,10 +16,10 @@ async function connect() {
 }
 
 describe("createServer", () => {
-  it("lists the three literature tools", async () => {
+  it("lists the three literature tools and the two trial tools", async () => {
     const { client, server } = await connect();
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["literature_fetch", "literature_fulltext", "literature_search"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["literature_fetch", "literature_fulltext", "literature_search", "trials_fetch", "trials_search"]);
     await client.close();
     await server.close();
   });
@@ -384,6 +384,90 @@ describe("createServer", () => {
 
   it("builds independent servers per call", () => {
     expect(createServer({ cache: new LRUBackend() })).not.toBe(createServer({ cache: new LRUBackend() }));
+  });
+});
+
+describe("the trial tools", () => {
+  /** A server whose ClinicalTrials.gov requests are answered with `body`, and the URLs they were sent to. */
+  async function connectTrials(body: unknown) {
+    const urls: string[] = [];
+    const trials = new ClinicalTrialsClient({
+      json: async <T>(url: string) => {
+        urls.push(url);
+        return body as T;
+      },
+      text: async () => "",
+    });
+    const server = createServer({ cache: new LRUBackend(), trials });
+    const client = new Client({ name: "test", version: "0.0.0" });
+    const [ct, st] = InMemoryTransport.createLinkedPair();
+    await Promise.all([server.connect(st), client.connect(ct)]);
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      return { isError: result.isError === true, text: (result.content as { text: string }[])[0]!.text };
+    };
+    const close = async () => {
+      await client.close();
+      await server.close();
+    };
+    return { client, call, close, urls };
+  }
+
+  it("say what a registration is not, within 900 bytes each", async () => {
+    const { client, close } = await connectTrials({ studies: [] });
+    const { tools } = await client.listTools();
+    const trialTools = tools.filter((t) => t.name.startsWith("trials_"));
+    expect(trialTools.map((t) => t.name)).toEqual(["trials_search", "trials_fetch"]);
+    for (const tool of trialTools) {
+      const description = tool.description!;
+      expect(Buffer.byteLength(description), tool.name).toBeLessThanOrEqual(900);
+      expect(description, tool.name).toContain("A registration is a plan, not evidence of effect");
+      expect(description, tool.name).toContain("results are on the registry page (url), which these tools don't return");
+      expect(description, tool.name).toContain("current version");
+      expect(description, tool.name).toContain("history on clinicaltrials.gov");
+      expect(description, tool.name).toContain("other registries");
+      expect(tool.annotations, tool.name).toMatchObject({ readOnlyHint: true, openWorldHint: true });
+      // The parameters are paid for on every model call too.
+      const params = Object.values((tool.inputSchema as { properties: Record<string, { description?: string }> }).properties);
+      expect(params.reduce((sum, p) => sum + Buffer.byteLength(p.description ?? ""), 0), tool.name).toBeLessThanOrEqual(900);
+    }
+    const query = (trialTools[0]!.inputSchema as { properties: Record<string, { description: string }> }).properties.query!.description;
+    expect(query).toContain("never include names, dates of birth, record numbers or other details that identify a person");
+    await close();
+  });
+
+  it("refuse an unknown argument or value before asking", async () => {
+    const { call, close, urls } = await connectTrials({ studies: [] });
+    for (const [name, args, named] of [
+      ["trials_search", { query: "x", pmids: "1" }, "pmids"],
+      ["trials_search", { query: "x", startDate: { form: "2020" } }, "form"],
+      ["trials_search", { query: "x", status: ["ONGOING"] }, "status"],
+      ["trials_search", { query: "x", maxResults: 51 }, "maxResults"],
+      ["trials_fetch", { ids: ["NCT05412004"], id: "1" }, "id"],
+      ["trials_fetch", { ids: [] }, "ids"],
+      ["trials_fetch", { ids: Array.from({ length: 21 }, () => "NCT05412004") }, "ids"],
+    ] as const) {
+      const result = await call(name, args);
+      expect(result.isError, JSON.stringify(args)).toBe(true);
+      expect(result.text, JSON.stringify(args)).toContain(named);
+    }
+    expect(urls).toEqual([]);
+    const without = await call("trials_search", {});
+    expect(without.text).toContain("INVALID_INPUT");
+    expect(without.text).toContain("Give a query, a pmid or both.");
+    await close();
+  });
+
+  it("print what the library returns, through the server's client", async () => {
+    const study = { protocolSection: { identificationModule: { nctId: "NCT05412004", briefTitle: "T" } }, hasResults: true };
+    const { call, close, urls } = await connectTrials({ studies: [study], totalCount: 1 });
+    const searched = await call("trials_search", { pmid: "38912654" });
+    expect(searched.isError).toBe(false);
+    expect(JSON.parse(searched.text)).toMatchObject({ total: 1, source: "ClinicalTrials.gov", trials: [{ id: "NCT05412004", hasResults: true }] });
+    const fetched = await call("trials_fetch", { ids: ["nct05412004", "NCT99999999"] });
+    expect(JSON.parse(fetched.text)).toMatchObject({ missing: ["NCT99999999"], trials: [{ url: "https://clinicaltrials.gov/study/NCT05412004" }] });
+    expect(urls).toHaveLength(2);
+    await close();
   });
 });
 
