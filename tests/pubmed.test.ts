@@ -4,7 +4,7 @@ import { PubMedAdapter } from "../src/core/adapters/pubmed";
 import { PROJECT_CONTACT_EMAIL } from "../src/core/version";
 import { LRUBackend } from "../src/core/cache";
 import { classifyArticle } from "../src/core/grader";
-import { CORRECTION_TYPES, type NcbiArticle, type SearchInput } from "../src/core/types";
+import { CORRECTION_TYPES, type Article, type SearchInput } from "../src/core/types";
 
 const EFETCH_XML = `<?xml version="1.0" ?>
 <PubmedArticleSet>
@@ -224,7 +224,7 @@ describe("NcbiClient.esummary error-doc handling", () => {
 
 // A fake client lets us exercise the orchestrator without hitting the network.
 function fakeClient(): NcbiClient {
-  const summaries = new Map<string, NcbiArticle>([
+  const summaries = new Map<string, Article>([
     [
       "11111111",
       {

@@ -167,7 +167,7 @@ export async function searchPubMed(
 /**
  * Fetch full metadata + abstracts for one or more PMIDs.
  * Pure data tool — no grading, unlike `fetchLiterature`, which classifies what its adapters fetch with this.
- * The calling agent does its own analysis on the returned NcbiArticle objects.
+ * The calling agent does its own analysis on the returned Article objects.
  */
 export async function fetchPubMed(
   input: FetchInput,

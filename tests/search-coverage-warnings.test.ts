@@ -6,11 +6,11 @@ import { EuropePmcAdapter } from "../src/core/adapters/europepmc";
 import type { AdapterHttp } from "../src/core/adapters/http";
 import type { DatabaseAdapter } from "../src/core/adapters/types";
 import { LRUBackend } from "../src/core/cache";
-import type { NcbiArticle, SearchInput } from "../src/core/types";
+import type { Article, SearchInput } from "../src/core/types";
 
 /** Searches that end without saying why: a query ChinaXiv and RussiaRxiv can't match, and Europe PMC's last reachable page. */
 
-const pubmedRecord: NcbiArticle = {
+const pubmedRecord: Article = {
   id: "1",
   title: "Metformin and glycaemic control",
   authors: ["Doe J"],

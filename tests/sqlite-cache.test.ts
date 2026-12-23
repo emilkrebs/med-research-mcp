@@ -5,9 +5,9 @@ import { join } from "node:path";
 import Database from "better-sqlite3";
 import { CACHE_FORMAT_VERSION, SQLiteBackend } from "../src/core/cache";
 import { FULLTEXT_TTL_MS, SUMMARY_TTL_MS } from "../src/core/cache";
-import type { FulltextData, NcbiArticle } from "../src/core/types";
+import type { FulltextData, Article } from "../src/core/types";
 
-const ARTICLE: NcbiArticle = {
+const ARTICLE: Article = {
   id: "12345678",
   title: "Creatine and cognition",
   abstract: "A trial abstract.",

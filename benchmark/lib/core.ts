@@ -53,7 +53,7 @@ export type {
   FulltextInput,
   FulltextOutput,
   GradedArticle,
-  NcbiArticle,
+  Article,
   StudyType,
   Correction,
   Cache,

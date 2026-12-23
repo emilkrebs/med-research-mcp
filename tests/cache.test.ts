@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { LRUBackend, NullCache, SQLiteBackend, SUMMARY_TTL_MS, createCache } from "../src/core/cache";
-import type { NcbiArticle } from "../src/core/types";
+import type { Article } from "../src/core/types";
 
-const article: NcbiArticle = {
+const article: Article = {
   id: "1",
   title: "Test",
   authors: [],

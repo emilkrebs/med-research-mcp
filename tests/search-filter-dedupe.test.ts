@@ -9,10 +9,10 @@ import { classifyArticle, classifyDesign, designPublicationTypes, excludedPublic
 import { mergeDuplicate } from "../src/core/search/dedupe";
 import { STUDY_TYPES } from "../src/core/types";
 import type { DatabaseAdapter } from "../src/core/adapters/types";
-import type { NcbiArticle, StudyType } from "../src/core/types";
+import type { Article, StudyType } from "../src/core/types";
 
 /** A fake adapter that serves a fixed set of articles from memory. */
-function fakeAdapter(id: string, articles: NcbiArticle[], count = articles.length): DatabaseAdapter {
+function fakeAdapter(id: string, articles: Article[], count = articles.length): DatabaseAdapter {
   return {
     id,
     name: id,
@@ -21,7 +21,7 @@ function fakeAdapter(id: string, articles: NcbiArticle[], count = articles.lengt
   };
 }
 
-const record = (id: string, extra: Partial<NcbiArticle> = {}): NcbiArticle => ({
+const record = (id: string, extra: Partial<Article> = {}): Article => ({
   id,
   title: `Record ${id}`,
   authors: ["Doe J"],

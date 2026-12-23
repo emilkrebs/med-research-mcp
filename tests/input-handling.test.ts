@@ -15,7 +15,7 @@ import { searchLiterature } from "../src/core/literature";
 import type { ResearchApiException } from "../src/core/errors";
 import type { NcbiClient } from "../src/core/pubmed";
 import type { UnpaywallClient, UnpaywallLookup } from "../src/core/unpaywall";
-import type { Article, NcbiArticle, SearchInput } from "../src/core/types";
+import type { Article, SearchInput } from "../src/core/types";
 import { createServer } from "../src/mcp/server";
 
 /**
@@ -37,7 +37,7 @@ afterEach(() => {
   expect(strayRequests).toEqual([]);
 });
 
-const record = (id: string, extra: Partial<NcbiArticle> = {}): NcbiArticle => ({
+const record = (id: string, extra: Partial<Article> = {}): Article => ({
   id,
   title: `Record ${id}`,
   authors: ["Doe J"],
