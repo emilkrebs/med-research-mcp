@@ -1,0 +1,36 @@
+# Asks each live upstream database one or two small things through the library,
+# once a week (and on a manual dispatch), to notice when one changes its answers
+# (scripts/check-live.ts). Not on pull requests: an upstream's outage must not
+# block a merge.
+
+name: Live check
+
+on:
+  # Weekly, Wednesday 06:00 UTC.
+  schedule:
+    - cron: "0 6 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: Upstreams
+    # Not in forks: the upstreams are asked for this project only.
+    if: github.repository == 'emilkrebs/med-research-mcp'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          check-latest: true
+          cache: npm
+
+      - run: npm ci
+      - run: npm run check:live
