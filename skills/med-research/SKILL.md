@@ -89,7 +89,7 @@ Apply these to every answer, not only pivotal ones.
 
 ## Trial registrations (ClinicalTrials.gov)
 
-`trials_search` and `trials_fetch` (1–10 NCT ids) are for ongoing, stopped or unpublished trials, and for a paper's registered outcomes: fetch the `ClinicalTrials.gov` id in a PubMed record's `registrations`. Without one, search with `pmid`; a record may list a paper as background only, so check the reference's `type` with `trials_fetch`.
+`trials_search` and `trials_fetch` (1–10 NCT ids) are for ongoing, stopped or unpublished trials, and for a paper's registered outcomes: fetch the `ClinicalTrials.gov` id in a PubMed record's `registrations`. Without one, search with `pmid`; a hit whose `publications` give the paper the type `BACKGROUND` only cites it.
 
 - A registration is a plan, not evidence: never cite it as a finding. Cite its NCT id for what was registered and where the trial stands.
 - `hasResults: true` means results are on the record's page (`url`); these tools don't return them.

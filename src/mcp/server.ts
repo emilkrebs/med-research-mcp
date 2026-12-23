@@ -508,7 +508,7 @@ const trialsSearchShape = {
     .trim()
     .min(1, "The pmid is empty.")
     .optional()
-    .describe("A PubMed id: only the registrations that list it among their references."),
+    .describe("A PubMed id: only registrations that list it; type BACKGROUND means merely cited."),
   status: z.array(z.enum(TRIAL_STATUSES)).optional().describe("Keep only these overall statuses."),
   hasResults: z.boolean().optional().describe("true: only records with results posted on the registry; false: only those without."),
   type: z.enum(TRIAL_TYPES).optional().describe("Keep only this study type."),

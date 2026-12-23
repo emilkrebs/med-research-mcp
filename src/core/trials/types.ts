@@ -74,7 +74,7 @@ export interface Trial {
   hasResults: boolean;
   /** As the current version of the record has them: the API gives no earlier ones. */
   primaryOutcomes?: TrialOutcome[];
-  /** In a search, only RESULT and DERIVED references that have a PMID. */
+  /** In a search, only RESULT and DERIVED references that have a PMID, and the paper searched for by `pmid`, of any type. */
   publications?: TrialPublication[];
   /** The date ClinicalTrials.gov processed the data (its terms ask that it be shown with the data). */
   dataDate?: string;

@@ -181,18 +181,19 @@ function outcomes(raw: RawOutcome[] | undefined, withDescription: boolean): Tria
 
 /**
  * Every reference for a detail, with its citation when it has no PMID to look it up by (NCT00000620 has 128 references);
- * for a search, the PMIDs of those of {@link SEARCH_REFERENCE_TYPES}.
+ * for a search, the PMIDs of those of {@link SEARCH_REFERENCE_TYPES} and of `searched`, the paper the search was for, of
+ * whatever type: a BACKGROUND one says that the record cites the paper and need not be the trial it reports.
  */
-function publications(study: RawStudy, detail: boolean): TrialPublication[] {
+function publications(study: RawStudy, detail: boolean, searched?: string): TrialPublication[] {
   return (study.protocolSection?.referencesModule?.references ?? []).flatMap(({ pmid, type, citation }) => {
-    if (!detail && !(pmid && type && SEARCH_REFERENCE_TYPES.has(type))) return [];
+    if (!detail && !(pmid && (pmid === searched || (type && SEARCH_REFERENCE_TYPES.has(type))))) return [];
     const publication = present({ pmid: text(pmid), type: text(type), citation: detail && !pmid ? text(citation) : undefined });
     return Object.keys(publication).length > 0 ? [publication] : [];
   });
 }
 
 /** The fields a search and a fetch share; `detail` adds the outcomes' descriptions and every reference. Undefined for a study with no id. */
-function parseStudy(study: RawStudy, detail: boolean): Trial | undefined {
+function parseStudy(study: RawStudy, detail: boolean, searched?: string): Trial | undefined {
   const section = study.protocolSection ?? {};
   const { identificationModule: ids, statusModule: status, designModule: design } = section;
   const id = ids?.nctId;
@@ -224,14 +225,14 @@ function parseStudy(study: RawStudy, detail: boolean): Trial | undefined {
     lastUpdated: status?.lastUpdatePostDateStruct?.date,
     hasResults: study.hasResults === true,
     primaryOutcomes: outcomes(section.outcomesModule?.primaryOutcomes, detail),
-    publications: publications(study, detail),
+    publications: publications(study, detail, searched),
     dataDate: study.derivedSection?.miscInfoModule?.versionHolder,
   });
 }
 
-/** A study as a search returns it. */
-export function parseTrial(study: RawStudy): Trial | undefined {
-  return parseStudy(study, false);
+/** A study as a search returns it; `searched` is the PMID searched for, if one was. */
+export function parseTrial(study: RawStudy, searched?: string): Trial | undefined {
+  return parseStudy(study, false, searched);
 }
 
 function eligibility(study: RawStudy): TrialEligibility {

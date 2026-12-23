@@ -291,6 +291,14 @@ describe("searchTrials results", () => {
     });
   });
 
+  it("lists the paper searched for by pmid with its type, also when the record only cites it as background", async () => {
+    const found = async (input: { query?: string; pmid?: string }) =>
+      (await searchTrials(input, clientFor({ studies: [interventional] }).client)).trials[0]!.publications;
+    expect(await found({ pmid: "PMID:11111111" })).toContainEqual({ pmid: "11111111", type: "BACKGROUND" });
+    expect(await found({ pmid: "38912654" })).toHaveLength(2);
+    expect(await found({ query: "x" })).toHaveLength(2);
+  });
+
   it("leaves out what a record does not hold", async () => {
     const [, observed, access, stopped] = (await searchTrials({ query: "x" }, clientFor(page).client)).trials;
     for (const key of ["phases", "allocation", "masking", "publications", "whyStopped", "acronym", "resultsPosted"]) {

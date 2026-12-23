@@ -187,7 +187,7 @@ export async function searchTrials(input: TrialSearchInput, client: ClinicalTria
     throw err;
   }
 
-  const trials = page.studies.flatMap((study) => parseTrial(study) ?? []);
+  const trials = page.studies.flatMap((study) => parseTrial(study, pmid) ?? []);
   const { totalCount: total, nextPageToken } = page;
   const dataDate = trials.find((trial) => trial.dataDate)?.dataDate;
   const warnings = !pageToken && trials.length === 0 && !nextPageToken ? [emptyWarning(query, pmid, filtered)] : [];
