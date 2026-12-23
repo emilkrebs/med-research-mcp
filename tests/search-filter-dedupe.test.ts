@@ -432,8 +432,8 @@ describe("the warning for a page the design filter cut", () => {
       esummary: async () => new Map([["1", { ...rct }], ["2", { ...trial }]]),
       efetch: async () =>
         new Map([
-          ["1", { abstract: "a", publicationTypes: rct.publicationTypes, meshHeadings: [], corrections: [] }],
-          ["2", { abstract: "b", publicationTypes: trial.publicationTypes, meshHeadings: [], corrections: [] }],
+          ["1", { abstract: "a", publicationTypes: rct.publicationTypes, meshHeadings: [], corrections: [], registrations: [] }],
+          ["2", { abstract: "b", publicationTypes: trial.publicationTypes, meshHeadings: [], corrections: [], registrations: [] }],
         ]),
     } as unknown as NcbiClient;
     const out = await searchPubMed({ query: "x", studyTypes: ["clinical-trial"] }, new LRUBackend(), client);

@@ -173,7 +173,7 @@ export class NcbiClient {
     return out;
   }
 
-  /** Fetches abstract text, publication types, MeSH headings and correction links via efetch XML. Keyed by PMID. */
+  /** Fetches abstract text, publication types, MeSH headings, correction links and trial registrations via efetch XML. Keyed by PMID. */
   async efetch(pmids: string[]): Promise<Map<string, EfetchData>> {
     const out = new Map<string, EfetchData>();
     if (pmids.length === 0) return out;

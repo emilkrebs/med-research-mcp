@@ -374,7 +374,7 @@ function fakeClient(summary: Article | null) {
       asked.push(...pmids);
       return new Map(summary ? [[pmids[0]!, summary]] : []);
     },
-    efetch: async (pmids: string[]) => new Map([[pmids[0]!, { abstract: "An abstract.", publicationTypes: [], meshHeadings: [], corrections: [] }]]),
+    efetch: async (pmids: string[]) => new Map([[pmids[0]!, { abstract: "An abstract.", publicationTypes: [], meshHeadings: [], corrections: [], registrations: [] }]]),
   } as unknown as NcbiClient;
   return { client, asked };
 }

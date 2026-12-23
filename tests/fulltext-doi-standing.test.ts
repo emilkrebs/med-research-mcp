@@ -69,7 +69,7 @@ function pubmed(records: Article[], options: { down?: boolean } = {}) {
     if (options.down) throw new Error("NCBI is down");
     return new Map(records.filter((r) => pmids.includes(r.id)).map((r) => [r.id, r] as const));
   });
-  const efetch = vi.fn(async (pmids: string[]) => new Map([[pmids[0]!, { publicationTypes: [], meshHeadings: [], corrections: [] }]]));
+  const efetch = vi.fn(async (pmids: string[]) => new Map([[pmids[0]!, { publicationTypes: [], meshHeadings: [], corrections: [], registrations: [] }]]));
   return { client: { tool: "med-research-mcp", esummary, efetch } as unknown as NcbiClient, esummary };
 }
 

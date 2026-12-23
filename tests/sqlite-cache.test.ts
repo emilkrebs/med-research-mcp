@@ -143,6 +143,23 @@ describe("SQLiteBackend persistence", () => {
     after.close();
   });
 
+  it("never serves a summary of format 4, which has no trial registrations, or the abstract that would keep efetch from being asked", () => {
+    const path = freshPath();
+    const raw = new Database(path);
+    raw.exec(`
+      CREATE TABLE summaries_v4 (id TEXT PRIMARY KEY, article TEXT NOT NULL, fetched_at INTEGER NOT NULL);
+      CREATE TABLE abstracts_v4 (id TEXT PRIMARY KEY, abstract TEXT NOT NULL, fetched_at INTEGER NOT NULL);
+    `);
+    raw.prepare("INSERT INTO summaries_v4 VALUES (?, ?, ?)").run(ARTICLE.id, JSON.stringify(ARTICLE), Date.now());
+    raw.prepare("INSERT INTO abstracts_v4 VALUES (?, ?, ?)").run(ARTICLE.id, "an abstract", Date.now());
+    raw.close();
+
+    const upgraded = new SQLiteBackend(path);
+    expect(upgraded.getSummary(ARTICLE.id)).toBeNull();
+    expect(upgraded.getAbstract(ARTICLE.id)).toBeNull();
+    upgraded.close();
+  });
+
   it("never serves what 0.6.0 writes while it runs on the same file", () => {
     const path = freshPath();
     const old = writtenBy060(path);

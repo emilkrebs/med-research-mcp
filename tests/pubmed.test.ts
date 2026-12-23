@@ -253,8 +253,8 @@ function fakeClient(): NcbiClient {
     esummary: async (pmids: string[]) => new Map(pmids.map((p) => [p, summaries.get(p)!])),
     efetch: async () =>
       new Map([
-        ["11111111", { abstract: "A double-blind randomized controlled trial in 40 adults.", publicationTypes: ["Randomized Controlled Trial"], meshHeadings: ["Humans"], corrections: [] }],
-        ["22222222", { abstract: "This narrative review summarizes evidence.", publicationTypes: ["Review"], meshHeadings: [], corrections: [{ type: "RetractionIn", id: "55555555" }] }],
+        ["11111111", { abstract: "A double-blind randomized controlled trial in 40 adults.", publicationTypes: ["Randomized Controlled Trial"], meshHeadings: ["Humans"], corrections: [], registrations: [] }],
+        ["22222222", { abstract: "This narrative review summarizes evidence.", publicationTypes: ["Review"], meshHeadings: [], corrections: [{ type: "RetractionIn", id: "55555555" }], registrations: [] }],
       ]),
   } as unknown as NcbiClient;
 }

@@ -6,7 +6,7 @@ import Database from "better-sqlite3";
 import { fetchFulltext, fulltextCacheKey, STANDING_WAIT_MS, type FetchedResource, type FulltextDeps } from "../src/core/fulltext";
 import { EuropePmcAdapter } from "../src/core/adapters/europepmc";
 import type { AdapterHttp } from "../src/core/adapters/http";
-import { LRUBackend, SQLiteBackend, type Cache } from "../src/core/cache";
+import { CACHE_FORMAT_VERSION, LRUBackend, SQLiteBackend, type Cache } from "../src/core/cache";
 import type { NcbiClient } from "../src/core/pubmed";
 import type { UnpaywallClient, UnpaywallLookup } from "../src/core/unpaywall";
 import type { ResearchApiException } from "../src/core/errors";
@@ -88,7 +88,7 @@ function pubmed(records: Article[], options: { down?: boolean } = {}) {
     if (options.down) throw new Error("NCBI is down");
     return new Map(records.filter((r) => pmids.includes(r.id)).map((r) => [r.id, r] as const));
   });
-  const efetch = vi.fn(async (pmids: string[]) => new Map([[pmids[0]!, { abstract: "An abstract.", publicationTypes: [], meshHeadings: [], corrections: [] }]]));
+  const efetch = vi.fn(async (pmids: string[]) => new Map([[pmids[0]!, { abstract: "An abstract.", publicationTypes: [], meshHeadings: [], corrections: [], registrations: [] }]]));
   return { client: { tool: "med-research-mcp", esummary, efetch } as unknown as NcbiClient, esummary };
 }
 
@@ -571,7 +571,7 @@ describe("what an earlier version stored under an id is never read", () => {
       // The old table is emptied, not dropped, and what the new version stored is in the new one, with its DOI column.
       const after = new Database(path);
       expect(after.prepare("SELECT COUNT(*) AS n FROM fulltexts_v3").get()).toEqual({ n: 0 });
-      expect(after.prepare("SELECT source, doi FROM fulltexts_v4 WHERE id = ?").get(fulltextCacheKey("unpaywall", A_DOI))).toEqual({ source: "unpaywall", doi: A_DOI });
+      expect(after.prepare(`SELECT source, doi FROM fulltexts_v${CACHE_FORMAT_VERSION} WHERE id = ?`).get(fulltextCacheKey("unpaywall", A_DOI))).toEqual({ source: "unpaywall", doi: A_DOI });
       after.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

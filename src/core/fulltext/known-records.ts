@@ -13,16 +13,17 @@ type Efetched = Awaited<ReturnType<NcbiClient["efetch"]>> extends Map<string, in
 
 /**
  * The summary with what efetch adds, as pubmed.ts applies it (`applyEfetch` in ncbi/efetch.ts): efetch is the only source of the correction links (a
- * retraction notice's id, an expression of concern) and MeSH, and is at least as fresh as a summary, so its values
- * replace the summary's.
+ * retraction notice's id, an expression of concern), MeSH and trial registrations, and is at least as fresh as a summary,
+ * so its values replace the summary's.
  */
 function withEfetch(article: Article, data: Efetched): Article {
-  const { meshHeadings: _mesh, corrections: _corrections, ...rest } = article;
+  const { meshHeadings: _mesh, corrections: _corrections, registrations: _registrations, ...rest } = article;
   return {
     ...rest,
     ...(data.publicationTypes?.length ? { publicationTypes: data.publicationTypes } : {}),
     ...(data.meshHeadings?.length ? { meshHeadings: data.meshHeadings } : {}),
     ...(data.corrections?.length ? { corrections: data.corrections } : {}),
+    ...(data.registrations?.length ? { registrations: data.registrations } : {}),
   };
 }
 

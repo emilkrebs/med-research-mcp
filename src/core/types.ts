@@ -130,6 +130,15 @@ export interface Article {
    * earlier version (for a published article, its preprint) linked to this record (PubMed, Europe PMC).
    */
   corrections?: Correction[];
+  /**
+   * The trial registry numbers PubMed lists for the record (the DataBankList of its efetch XML): `registry` is one of
+   * NLM's trial registries, as NLM spells it ("ClinicalTrials.gov", "ISRCTN"), and `id` the number there, as PubMed writes
+   * it. Data repositories in the same list (GenBank, GEO, …) are left out. Absent when PubMed lists none, which doesn't say
+   * that no trial was registered. Europe PMC's `core` result has no such field, only what the abstract's text says (checked
+   * on PMID 38912654, 2026-12-23), so its records have none unless a search merged one with PubMed's copy; ChinaXiv and
+   * RussiaRxiv records have none either.
+   */
+  registrations?: { registry: string; id: string }[];
   /** IDs cited by this article in the source database. */
   references?: string[];
 
