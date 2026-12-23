@@ -40,6 +40,7 @@
 - **一次检索覆盖四个数据库**，结果合并并去重。
 - **研究设计标注来自美国国家医学图书馆（NLM）的元数据**：每条结果都注明它属于哪类研究、这种设计在证据等级中处于什么位置，以及是否已被撤稿或更正。不做猜测：没有相应元数据的记录标为 `unknown`。
 - **摘要不够时可获取全文**，途径包括开放获取版本、你所在机构的代理或 DOI；ChinaXiv 和 RussiaRxiv 的论文还可获取 ChinaRxiv 提供的机器翻译全文。
+- **临床试验注册信息**来自 ClinicalTrials.gov：研究原定做什么，以及它是正在进行、已终止，还是已在注册页面公布结果。临床试验注册是研究计划，不是疗效证据，因此与论文分开呈现。
 - **智能体技能（Agent Skills）**，教助手编写精确的检索式、解读标注并评价证据。
 - **不调用大语言模型，无需账号，不发送遥测数据**。服务器在你自己的电脑上运行。
 
@@ -47,7 +48,7 @@
 
 ## 预期用途与排序说明
 
-**预期用途**：本工具是面向科研与教育的学术文献检索工具，用于检索 PubMed、Europe PMC、ChinaRxiv 等数据库中已发表的科学文献，依据文献元数据标注研究设计类型，并获取可公开获取的全文，或在用户自行配置时经其所在机构获取的全文。本工具不用于任何疾病的诊断、预防、监护、治疗或者缓解，不提供用药指导或治疗建议，不用于针对具体患者的诊疗决策，不处理患者数据，不作为医疗器械使用。研究设计标注仅反映文献的索引信息，不代表研究结论可靠或适用于任何个人。如有健康问题，请咨询医生。
+**预期用途**：本工具是面向科研与教育的学术文献检索工具，用于检索 PubMed、Europe PMC、ChinaRxiv 等数据库中已发表的科学文献，依据文献元数据标注研究设计类型，并获取可公开获取的全文，或在用户自行配置时经其所在机构获取的全文。本工具还可查询 ClinicalTrials.gov 上的临床试验注册信息。本工具不用于任何疾病的诊断、预防、监护、治疗或者缓解，不提供用药指导或治疗建议，不用于针对具体患者的诊疗决策，不处理患者数据，不作为医疗器械使用。研究设计标注仅反映文献的索引信息，不代表研究结论可靠或适用于任何个人。如有健康问题，请咨询医生。
 
 **排序说明**：检索结果按研究设计等级排序（依据牛津循证医学中心 2011 年证据等级与美国国家医学图书馆的文献类型标注）：设计等级 5 至 2 级的文献依次排在最前，其次为未评级的文献，最后为 1 级和 0 级的文献；同一等级内保留各数据库的原始顺序。不使用个人数据，不做个性化推荐。
 
@@ -127,6 +128,8 @@ npm run build
 | `literature_search` | 检索一个或多个数据库，并为每条结果标注研究设计、设计等级和警示标记。 |
 | `literature_fetch` | 返回指定论文的完整记录和摘要。 |
 | `literature_fulltext` | 输入 PMID、PMCID、预印本编号或 ChinaXiv、RussiaRxiv 编号，以 Markdown 格式返回论文全文：能找到开放获取或已获授权的版本时返回该版本，ChinaXiv 和 RussiaRxiv 的编号则返回 ChinaRxiv 的机器翻译文本。 |
+| `trials_search` | 检索 ClinicalTrials.gov 上的临床试验注册：研究状态、设计、主要结局指标和关联的 PubMed 编号。 |
+| `trials_fetch` | 按 NCT 编号返回临床试验注册的详细信息，包括研究分组、全部结局指标和纳入排除标准。 |
 
 助手通常先检索，再阅读有价值的摘要，在需要研究方法、剂量或样本量时获取全文。全部参数见 [docs/tools.md](https://github.com/emilkrebs/med-research-mcp/blob/main/docs/tools.md)（英文）。
 
@@ -157,7 +160,7 @@ mkdir -p ~/.claude/skills && cp -r med-research-mcp/skills/* ~/.claude/skills/
 
 ## 隐私
 
-服务器在你的电脑上运行，不发送遥测数据。你的检索内容会发送到你所检索的数据库（PubMed 由 NCBI 提供，Europe PMC 由 EMBL-EBI 提供，此外还有 ChinaRxiv），获取全文的请求还可能把文献编号或 DOI 发送到你并未检索的服务：NCBI、Europe PMC 或 ChinaRxiv（查询该编号的记录、获取全文）、Unpaywall、doi.org、出版商或存储库的网站，以及你配置的机构代理，它们各自适用其服务条款和隐私政策。检索结果缓存在你的电脑上，默认保存在内存中，除非你选择 SQLite。如果你使用他人运行的 HTTP 实例，其运营方也会收到你的检索内容。请勿在检索内容中输入姓名、病历号或其他可识别患者身份的信息。详见 [docs/compliance.md](https://github.com/emilkrebs/med-research-mcp/blob/main/docs/compliance.md)（英文）。
+服务器在你的电脑上运行，不发送遥测数据。你的检索内容会发送到你所检索的数据库（PubMed 由 NCBI 提供，Europe PMC 由 EMBL-EBI 提供，此外还有 ChinaRxiv，查询临床试验注册时还有 ClinicalTrials.gov），获取全文的请求还可能把文献编号或 DOI 发送到你并未检索的服务：NCBI、Europe PMC 或 ChinaRxiv（查询该编号的记录、获取全文）、Unpaywall、doi.org、出版商或存储库的网站，以及你配置的机构代理，它们各自适用其服务条款和隐私政策。检索结果缓存在你的电脑上，默认保存在内存中，除非你选择 SQLite。如果你使用他人运行的 HTTP 实例，其运营方也会收到你的检索内容。请勿在检索内容中输入姓名、病历号或其他可识别患者身份的信息。详见 [docs/compliance.md](https://github.com/emilkrebs/med-research-mcp/blob/main/docs/compliance.md)（英文）。
 
 ## 文档
 
@@ -178,7 +181,7 @@ mkdir -p ~/.claude/skills && cp -r med-research-mcp/skills/* ~/.claude/skills/
 
 ## 数据来源与版权
 
-PubMed 数据由美国国家医学图书馆（NLM）通过美国国家生物技术信息中心（NCBI）的 E-utilities 提供，适用 [NCBI 的免责声明和版权声明](https://www.ncbi.nlm.nih.gov/home/about/policies/)。NLM 不主张 PubMed 摘要的版权，但摘要的出版商或作者可能主张；NLM 也不为本工具背书。Europe PMC 数据来自 Europe PMC REST API（EMBL-EBI），适用 [EMBL-EBI 使用条款](https://www.ebi.ac.uk/about/terms-of-use)。开放获取版本的位置信息来自 [Unpaywall](https://unpaywall.org)。ChinaXiv 和 RussiaRxiv 的记录来自 [ChinaRxiv API](https://chinarxiv.org/api/docs)，其接口规范声明采用 CC BY 4.0 许可。全文归其权利人所有，请在相应许可范围内使用。
+PubMed 数据由美国国家医学图书馆（NLM）通过美国国家生物技术信息中心（NCBI）的 E-utilities 提供，适用 [NCBI 的免责声明和版权声明](https://www.ncbi.nlm.nih.gov/home/about/policies/)。NLM 不主张 PubMed 摘要的版权，但摘要的出版商或作者可能主张；NLM 也不为本工具背书。Europe PMC 数据来自 Europe PMC REST API（EMBL-EBI），适用 [EMBL-EBI 使用条款](https://www.ebi.ac.uk/about/terms-of-use)。开放获取版本的位置信息来自 [Unpaywall](https://unpaywall.org)。ChinaXiv 和 RussiaRxiv 的记录来自 [ChinaRxiv API](https://chinarxiv.org/api/docs)，其接口规范声明采用 CC BY 4.0 许可。临床试验注册信息来自 [ClinicalTrials.gov](https://clinicaltrials.gov)，这是美国国家医学图书馆（NLM）的数据库。本工具会给出该库处理每条记录的日期，且只提供记录中的部分内容，[所做改动见此处](https://github.com/emilkrebs/med-research-mcp/blob/main/docs/compliance.md#clinicaltrialsgov)（英文）。全文归其权利人所有，请在相应许可范围内使用。
 
 ## 许可证
 

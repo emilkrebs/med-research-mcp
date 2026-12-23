@@ -1,6 +1,6 @@
 # Compliance
 
-What med-research-mcp is for, where its data goes, what the services it calls require, and how its scientific content is checked. The sources were checked on 2026-10-19. This page records the project's reading of them; it isn't legal advice, and the points about China and HIPAA in particular deserve a lawyer's look before you rely on them.
+What med-research-mcp is for, where its data goes, what the services it calls require, and how its scientific content is checked. The sources were checked on 2026-10-19, ClinicalTrials.gov's on 2026-12-23. This page records the project's reading of them; it isn't legal advice, and the points about China and HIPAA in particular deserve a lawyer's look before you rely on them.
 
 ## Contents
 
@@ -15,7 +15,7 @@ What med-research-mcp is for, where its data goes, what the services it calls re
 
 ## Intended use
 
-> med-research-mcp is a literature search and retrieval tool for research and education. It finds published scientific records (PubMed, Europe PMC, ChinaXiv and RussiaRxiv), labels each with the study design recorded in its bibliographic metadata, and retrieves full texts that are openly available or, if the user configures it, available through their institution's access. It is not intended to diagnose, prevent, monitor, predict, treat or alleviate any disease, to provide dosing or treatment recommendations, or to inform decisions about the care of an individual patient, and it does not process patient data. It is not a medical device and has not been assessed by any regulator. Design labels describe how a study was indexed, not whether its results are valid or apply to anyone.
+> med-research-mcp is a literature search and retrieval tool for research and education. It finds published scientific records (PubMed, Europe PMC, ChinaXiv and RussiaRxiv), labels each with the study design recorded in its bibliographic metadata, and retrieves full texts that are openly available or, if the user configures it, available through their institution's access. It also looks up clinical trial registrations (ClinicalTrials.gov). It is not intended to diagnose, prevent, monitor, predict, treat or alleviate any disease, to provide dosing or treatment recommendations, or to inform decisions about the care of an individual patient, and it does not process patient data. It is not a medical device and has not been assessed by any regulator. Design labels describe how a study was indexed, not whether its results are valid or apply to anyone.
 
 Whether software is a medical device depends on its intended purpose, as the manufacturer states it in labelling, instructions and promotion (EU MDR 2017/745, Art. 2(12); for the US, 21 CFR 801.4). Retrieving and labelling literature falls outside the definitions as long as nothing turns it into advice about a specific patient:
 
@@ -37,16 +37,17 @@ The server sends no telemetry and has no accounts. A tool call sends data only t
 | Unpaywall (OurResearch/OpenAlex, USA) | `literature_fulltext`, unless `MED_RESEARCH_UNPAYWALL=0` | The DOI and `MED_RESEARCH_UNPAYWALL_EMAIL` (or `NCBI_EMAIL`, or the project's contact address). The DOI is the one passed, a PMID's, or, for a PMCID or any Europe PMC id passed without one, the DOI Europe PMC has for the record: so a DOI the caller never gave can reach Unpaywall |
 | doi.org, publishers and repositories | `literature_fulltext` | Requests for the DOI's pages, from the IP address, with the server's User-Agent. The DOI can be the one Europe PMC has for the record, as above, for any Europe PMC id |
 | Your institution's proxy | `literature_fulltext`, if configured | Requests for the DOI, from the IP address |
+| ClinicalTrials.gov (NLM, USA) | `trials_search` and `trials_fetch` | The query, the filters and the PMID or NCT ids, the server's User-Agent and the IP address; no email and no key |
 
 A search that finds nothing sends further requests to the databases it searched: its query again, without one word at a time (2 to 5 plain words), for the count ([how-it-works.md](how-it-works.md#zero-results-probing-the-words)). They go to the same services, carry only words the query already sent, and, for ChinaRxiv, use at most a third of its per-minute allowance. A DOI found at Europe PMC for an id goes on to Unpaywall, the proxy and doi.org exactly as one found for a preprint id.
 
-Every request identifies the software with the User-Agent `med-research-mcp/<version> (https://github.com/emilkrebs/med-research-mcp)`. Results are cached on the machine that runs the server, in memory unless SQLite is chosen; the cache holds article records, not queries. On a hosted instance, the operator also receives the requests ([hosting.md](hosting.md#privacy)).
+Every request identifies the software with the User-Agent `med-research-mcp/<version> (https://github.com/emilkrebs/med-research-mcp)`. Results are cached on the machine that runs the server, in memory unless SQLite is chosen; the cache holds article records, not queries, and no trial registrations. On a hosted instance, the operator also receives the requests ([hosting.md](hosting.md#privacy)).
 
 ## Patient data
 
 Don't enter anything that identifies a person: names or initials, dates of birth or admission, record or case numbers, addresses, phone numbers, email addresses, images, or rare combinations of details. Ask about conditions and interventions, not about patients. Queries leave the machine and go to the services above, none of which has agreed to protect health information for you, and the project offers no HIPAA business associate agreement or GDPR data processing agreement.
 
-The tool description of `literature_search` tells the model the same, since the model writes the queries. Under HIPAA, the project is neither a covered entity nor a business associate (45 CFR 160.103); a clinician who puts protected health information into a query discloses it to third parties, and that responsibility lies with the clinician's organisation. Under the GDPR, health data is a special category; under China's PIPL, sending personal information abroad needs notice, separate consent and an impact assessment. Leaving it out of queries avoids all of these.
+The tool descriptions of `literature_search` and `trials_search` tell the model the same, since the model writes the queries. Under HIPAA, the project is neither a covered entity nor a business associate (45 CFR 160.103); a clinician who puts protected health information into a query discloses it to third parties, and that responsibility lies with the clinician's organisation. Under the GDPR, health data is a special category; under China's PIPL, sending personal information abroad needs notice, separate consent and an impact assessment. Leaving it out of queries avoids all of these.
 
 ## Upstream services
 
@@ -79,6 +80,29 @@ The [API specification](https://chinarxiv.org/api/openapi.json) allows 30 reques
 
 Full text. `literature_fulltext` reads a ChinaXiv or RussiaRxiv record's translated text from `GET /api/v1/papers/{id}/text`. Checked before using it, 2026-11-16: the specification describes the endpoint ("Returns the translated body text in Markdown format") and states only the rate limits and the CC BY 4.0 licence. [llms.txt](https://chinarxiv.org/llms.txt) calls the archive "free, open-access", lists `/papers/PAPER_ID/text` in its quickstart and says no authentication is required. chinarxiv.org has no terms page: `/about`, `/terms`, `/license` and `/privacy` answer 404. Its robots.txt, Cloudflare's managed block, says `Content-Signal: search=yes,ai-train=no,use=reference` and disallows named AI training crawlers, ClaudeBot and GPTBot among them. This client is no crawler: it reads one record for a user's request, through the documented API, and trains nothing. `use=reference` means "Index, excerpt, and link back" ([Cloudflare](https://developers.cloudflare.com/bots/additional-configurations/managed-robots-txt/)), a preference for what a crawler keeps and reuses, so the texts are served and not kept past the process: they are not put in the 30-day cache and are held in memory for 30 minutes while being read. Their licence is not passed on: none of the 5 ChinaXiv records read on 2026-11-16 stated one (`license` null or empty), and the 3 RussiaRxiv ones said "open-access" or "cc-by". The text is a machine translation, which the result's `warning` says, with the address of the original.
 
+### ClinicalTrials.gov
+
+The terms and conditions were read in the [archived copy of 2 January 2023](https://web.archive.org/web/20230102175854/https://clinicaltrials.gov/ct2/about-site/terms-conditions) ("This page last reviewed in May 2014"). The [current site's page](https://clinicaltrials.gov/about-site/terms-conditions) renders only in a browser and was not read, so what follows may be out of date. The archived terms "apply to all data obtained from ClinicalTrials.gov, independent of format and method of acquisition", and are "in effect as long as the user retains any of the data", so they also bind whoever keeps or passes on a result. "In any publication or distribution of these data, you should" do four things:
+
+| Requirement | How it's met |
+| --- | --- |
+| "Attribute the source of the data as ClinicalTrials.gov" | Every result says `source: "ClinicalTrials.gov"`, every record links to its page there, and the README names it |
+| "Update the data such that they are current at all times" | Nothing is cached: every call asks the registry. A result already in a conversation, or one a library user stores, is not updated |
+| "Clearly display the date the data were processed by ClinicalTrials.gov" | Every record carries `dataDate` (the registry's `versionHolder`), and a search result has it at the top too |
+| "State any modifications made to the content of the data, along with a complete description of the modifications" | Listed below and in the [tool reference](tools.md#trials_search); a result itself carries no such statement |
+
+The modifications:
+
+- Only the fields the tools use are requested. Contacts, officials, locations and posted results are not.
+- Fields are renamed and regrouped (`briefTitle` as `title`, `overallStatus` as `status`, the sponsor's own id and the other ids together as `otherIds`), and the record's `url` is added. An intervention's type is put before its name (`Drug: …`), a condition, intervention or id listed twice appears once, surrounding white space is trimmed, what is empty is left out, and a record without a brief title gets its official title or its id as `title`.
+- Secondary and other outcomes come without their descriptions, and in a search the primary outcomes do too.
+- A search lists only the `RESULT` and `DERIVED` references that have a PMID. A fetch lists every reference, without the citation of those that have a PMID.
+- E-mail addresses in the registrants' free text are replaced with `[e-mail removed]`.
+
+The other terms: "You shall not assert any proprietary rights to any portion of the database, or represent the database or any part thereof to anyone as other than a United States Government database" (the project claims none, and the README names it as the U.S. National Library of Medicine's); "You shall not use any email addresses extracted from our database for marketing or other promotional purposes" (they are replaced before anything is returned); and "Some ClinicalTrials.gov data may be subject to the copyright of third parties", and the data "carry an international copyright outside the United States and its Territories or Possessions", so redistributing records is up to the person who does it.
+
+Neither the archived terms nor the [API specification](https://clinicaltrials.gov/api/oas/v2) states a rate limit, and no official figure was found. Third-party pages say about 50 requests a minute per IP (2026-12-23), so a client sends one request at a time, at least 1.2 s apart. Separate processes behind one IP share whatever the limit is.
+
 ### Publishers, the proxy and the direct route
 
 Full texts belong to their rights holders. Open-access copies come with their own licences. Subscription content is a different matter:
@@ -107,7 +131,7 @@ The listing states the intended use and the ranking in Chinese. The Chinese READ
 
 Intended use, as [above](#intended-use):
 
-> 预期用途：本工具是面向科研与教育的学术文献检索工具，用于检索 PubMed、Europe PMC、ChinaRxiv 等数据库中已发表的科学文献，依据文献元数据标注研究设计类型，并获取可公开获取的全文，或在用户自行配置时经其所在机构获取的全文。本工具不用于任何疾病的诊断、预防、监护、治疗或者缓解，不提供用药指导或治疗建议，不用于针对具体患者的诊疗决策，不处理患者数据，不作为医疗器械使用。研究设计标注仅反映文献的索引信息，不代表研究结论可靠或适用于任何个人。如有健康问题，请咨询医生。
+> 预期用途：本工具是面向科研与教育的学术文献检索工具，用于检索 PubMed、Europe PMC、ChinaRxiv 等数据库中已发表的科学文献，依据文献元数据标注研究设计类型，并获取可公开获取的全文，或在用户自行配置时经其所在机构获取的全文。本工具还可查询 ClinicalTrials.gov 上的临床试验注册信息。本工具不用于任何疾病的诊断、预防、监护、治疗或者缓解，不提供用药指导或治疗建议，不用于针对具体患者的诊疗决策，不处理患者数据，不作为医疗器械使用。研究设计标注仅反映文献的索引信息，不代表研究结论可靠或适用于任何个人。如有健康问题，请咨询医生。
 
 Ranking, as in [how it works](how-it-works.md#ranking):
 
@@ -165,4 +189,5 @@ The `med-research` skill now says where to look for a preprint and what RussiaRx
 - **robots.txt and TDM reservations** aren't checked before fetching a publisher page on the proxy or direct route.
 - **Full-text licences** aren't passed through to results, so CC BY attribution of an open-access text is left to the user.
 - **ChinaRxiv's licence**: whether CC BY 4.0 covers the records and their texts is unclear, and none of the 5 ChinaXiv records read stated a licence.
+- **ClinicalTrials.gov's terms and rate limit**: read the current terms in a browser, and find the official rate limit (maintainer).
 - **Not verified from primary sources:** the PIPL's articles on extraterritorial scope and local representatives, the Cybersecurity Law's log-retention rule (relevant if you operate an endpoint in China), and HIPAA's de-identification standard (45 CFR 164.514). Ask counsel before running a China-facing endpoint or handling clinical queries in a covered entity.

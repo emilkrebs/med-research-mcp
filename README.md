@@ -39,6 +39,7 @@
 - **Four databases in one search**, merged and de-duplicated.
 - **Study-design labels from NLM metadata**: each result says what kind of study it is, where that design ranks in the evidence hierarchy, and whether it was retracted or corrected. No guessing: a record without metadata says `unknown`.
 - **Full text when the abstract isn't enough**, through open access, your institution's proxy or the DOI, and ChinaRxiv's machine translation for ChinaXiv and RussiaRxiv.
+- **Trial registrations** from ClinicalTrials.gov: what a study planned, and whether it is running, stopped or has posted results. A registration is a plan, not evidence, so it is kept apart from the papers.
 - **Agent skills** that teach the assistant to write precise queries, read the labels and appraise evidence.
 - **No LLM calls, no accounts, no telemetry.** It runs on your machine.
 
@@ -121,6 +122,8 @@ Set these in the `env` block of your MCP client's configuration. All are optiona
 | `literature_search` | Searches one or more databases and labels each result with its study design, design tier and integrity flags. |
 | `literature_fetch` | Returns the full record and abstract of specific papers. |
 | `literature_fulltext` | Returns the full text of a paper as markdown, given a PMID, PMCID, preprint id or ChinaXiv or RussiaRxiv id: an open-access or licensed copy when one can be found, and for ChinaXiv and RussiaRxiv ids ChinaRxiv's machine translation. |
+| `trials_search` | Searches ClinicalTrials.gov's trial registrations: status, design, primary outcomes and linked PubMed ids. |
+| `trials_fetch` | Returns registrations by NCT id in more detail, with arms, all outcomes and eligibility criteria. |
 
 The assistant usually searches first, reads the promising abstracts, and fetches the full text when it needs the methods, dosage or sample size. [docs/tools.md](https://github.com/emilkrebs/med-research-mcp/blob/main/docs/tools.md) has every parameter.
 
@@ -151,7 +154,7 @@ Use `.claude/skills/` inside a project to install them for that project only. Sk
 
 ## Privacy
 
-The server runs on your machine and sends no telemetry. Your queries go to the databases you search (NCBI for PubMed, EMBL-EBI for Europe PMC, ChinaRxiv), and a full-text request can send an article's id or DOI to services you did not search: NCBI, Europe PMC or ChinaRxiv for the id's record or text, Unpaywall, doi.org, the publisher's or a repository's site and, if you set one, your institution's proxy, each under its own terms and privacy policy. Results are cached on your machine, in memory unless you choose SQLite. If you use someone else's HTTP instance, its operator receives your queries too. Don't put names, record numbers or other details that identify a patient into a query. [docs/compliance.md](https://github.com/emilkrebs/med-research-mcp/blob/main/docs/compliance.md) has the details.
+The server runs on your machine and sends no telemetry. Your queries go to the databases you search (NCBI for PubMed, EMBL-EBI for Europe PMC, ChinaRxiv, and ClinicalTrials.gov for trial registrations), and a full-text request can send an article's id or DOI to services you did not search: NCBI, Europe PMC or ChinaRxiv for the id's record or text, Unpaywall, doi.org, the publisher's or a repository's site and, if you set one, your institution's proxy, each under its own terms and privacy policy. Results are cached on your machine, in memory unless you choose SQLite. If you use someone else's HTTP instance, its operator receives your queries too. Don't put names, record numbers or other details that identify a patient into a query. [docs/compliance.md](https://github.com/emilkrebs/med-research-mcp/blob/main/docs/compliance.md) has the details.
 
 ## Documentation
 
@@ -170,7 +173,7 @@ The server runs on your machine and sends no telemetry. Your queries go to the d
 
 ## Data sources and copyright
 
-PubMed data comes from the U.S. National Library of Medicine through NCBI's E-utilities; [NCBI's disclaimer and copyright notice](https://www.ncbi.nlm.nih.gov/home/about/policies/) applies. NLM doesn't claim copyright on PubMed abstracts, but their publishers or authors may, and NLM doesn't endorse this tool. Europe PMC data comes from the Europe PMC REST API (EMBL-EBI), under the [EMBL-EBI terms of use](https://www.ebi.ac.uk/about/terms-of-use). Open-access locations come from [Unpaywall](https://unpaywall.org). ChinaXiv and RussiaRxiv records come from the [ChinaRxiv API](https://chinarxiv.org/api/docs), whose specification declares CC BY 4.0. Full texts belong to their rights holders; use them within their licences.
+PubMed data comes from the U.S. National Library of Medicine through NCBI's E-utilities; [NCBI's disclaimer and copyright notice](https://www.ncbi.nlm.nih.gov/home/about/policies/) applies. NLM doesn't claim copyright on PubMed abstracts, but their publishers or authors may, and NLM doesn't endorse this tool. Europe PMC data comes from the Europe PMC REST API (EMBL-EBI), under the [EMBL-EBI terms of use](https://www.ebi.ac.uk/about/terms-of-use). Open-access locations come from [Unpaywall](https://unpaywall.org). ChinaXiv and RussiaRxiv records come from the [ChinaRxiv API](https://chinarxiv.org/api/docs), whose specification declares CC BY 4.0. Trial registrations come from [ClinicalTrials.gov](https://clinicaltrials.gov), a database of the U.S. National Library of Medicine; the tools give the date it processed each record and pass on only part of it, with [these changes](https://github.com/emilkrebs/med-research-mcp/blob/main/docs/compliance.md#clinicaltrialsgov). Full texts belong to their rights holders; use them within their licences.
 
 ## License
 

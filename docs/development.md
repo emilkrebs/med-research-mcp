@@ -29,7 +29,7 @@ The `.mcpb` is one esbuild bundle plus two exceptions ([`scripts/build-mcpb.mjs`
 
 | Path | Contents |
 | --- | --- |
-| `src/core/` | The library: search, adapters, grader, full text, cache. No MCP dependency. See [how-it-works.md](how-it-works.md#architecture). |
+| `src/core/` | The library: search, adapters, grader, full text, trial registrations, cache. No MCP dependency. See [how-it-works.md](how-it-works.md#architecture). |
 | `src/mcp/` | The MCP server (`server.ts`) and its stdio entry (`index.ts`). |
 | `src/http/` | The Streamable HTTP entry for hosted deployments. |
 | `skills/` | The agent skills, shipped in the npm package. |
@@ -97,7 +97,7 @@ The job publishes nothing when `main` has moved past the checkout during the run
 
 Publishing the release runs [`publish.yml`](../.github/workflows/publish.yml). It checks that the tag is `v` plus the version in `package.json` and that the release's pre-release setting matches the version, runs the registry metadata check, the typecheck and tests, and runs `npm publish` with [trusted publishing](https://docs.npmjs.com/trusted-publishers): no token, and npm adds provenance. A pre-release goes to the `next` dist-tag and any other version to `latest`; a version that went to `latest` then goes to the MCP registry too ([below](#the-registry-entry)). The trusted publisher on npmjs.com names the workflow file and the `publish` environment, so renaming either stops publishing until it's changed there too. A run that fails before `npm publish` has published nothing: fix the cause and re-run it, or, if the fix needs a new commit, delete the release and its tag and create them again.
 
-Once it has published, check the package the way a client runs it, from a directory outside the repository and with no environment variables set: it must start, keep stdout clean (stdout is the MCP channel; logs go to stderr), and list three tools.
+Once it has published, check the package the way a client runs it, from a directory outside the repository and with no environment variables set: it must start, keep stdout clean (stdout is the MCP channel; logs go to stderr), and list five tools.
 
 ```bash
 cd "$(mktemp -d)"
