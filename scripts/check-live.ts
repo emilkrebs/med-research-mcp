@@ -29,6 +29,7 @@ import {
 } from "../src/core/index.js";
 import { defaultFetchUrl } from "../src/core/fulltext/fetch-url.js";
 import { SECOND_MS } from "../src/core/time.js";
+import { checkClinicalTrials } from "./check-live-trials.js";
 import { Changed, expect, formatResult, runChecks, type Check } from "./check-live-outcome.js";
 
 /** No upstream has more than two checks, which run in turn, so the whole run ends within a minute. */
@@ -169,6 +170,7 @@ const UPSTREAMS: Check[][] = [
     { name: "RussiaRxiv search", run: () => preprintSearch(new SovietRxivAdapter(), "water") },
   ],
   [{ name: "Unpaywall lookup", run: unpaywallLookup }],
+  [{ name: "ClinicalTrials.gov search and fetch", run: checkClinicalTrials }],
 ];
 
 const results = await runChecks(UPSTREAMS, CHECK_TIMEOUT_MS);

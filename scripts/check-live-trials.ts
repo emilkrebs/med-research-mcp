@@ -11,11 +11,11 @@ const NCT_ID = "NCT00000620";
 const PMID = "18539917";
 
 export async function checkClinicalTrials(): Promise<void> {
-  // The id as the query keeps the answer to this record, whatever the order: other trials cite the paper too (14
-  // records on 2026-12-23).
-  const { trials, total } = await searchTrials({ query: NCT_ID, pmid: PMID });
+  // By the paper alone: the id as the query would make the registry ignore the pmid. Other trials cite the paper too (14
+  // records on 2026-12-23), so the largest page is asked for, whatever the order.
+  const { trials, total } = await searchTrials({ pmid: PMID, maxResults: 50 });
   const found = trials.find((t) => t.id === NCT_ID);
-  expect(found, `a search by id and PMID did not return ${NCT_ID}`);
+  expect(found, `a search by PMID did not return ${NCT_ID}`);
   expect(typeof total === "number", "the search has no total");
   expect(found.title && found.status === "COMPLETED", `${NCT_ID} has no title, or its status is ${found.status}`);
   expect(found.type === "INTERVENTIONAL", `${NCT_ID} is of type ${found.type}`);
