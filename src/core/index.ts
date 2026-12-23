@@ -11,6 +11,25 @@ export type { NcbiConfig } from "./pubmed.js";
 
 export { searchLiterature, fetchLiterature } from "./literature.js";
 
+// Trial registrations (ClinicalTrials.gov): what a study planned, not evidence, so apart from the literature.
+export { searchTrials, fetchTrials } from "./trials/trials.js";
+export { ClinicalTrialsClient } from "./trials/client.js";
+export { TRIAL_STATUSES, TRIAL_TYPES } from "./trials/types.js";
+export type {
+  Trial,
+  TrialDetail,
+  TrialArm,
+  TrialEligibility,
+  TrialOutcome,
+  TrialPublication,
+  TrialStatus,
+  TrialType,
+  TrialSearchInput,
+  TrialSearchOutput,
+  TrialFetchInput,
+  TrialFetchOutput,
+} from "./trials/types.js";
+
 export { ADAPTERS, adaptersFor, getAdapters, getAdapter } from "./adapters/registry.js";
 export type { AdapterSearchResult, DatabaseAdapter, EmptyReason } from "./adapters/types.js";
 export { PubMedAdapter } from "./adapters/pubmed.js";
