@@ -13,6 +13,8 @@
  *   study, came back under AREA[StudyType]OBSERVATIONAL).
  * - `totalCount` comes with the first page only, whatever `countTotal` says on a later one.
  * - A bad `pageToken` is a 400 too.
+ * - A start date with a month only counts as the first of it: NCT01164020 (2010-08) is in RANGE[2010-08-01,2010-08-31] and
+ *   not in RANGE[2010-08-02,MAX].
  * - `filter.ids` also finds a record by an alias id and returns it under its own (NCT05033340 gives NCT04173273).
  */
 
@@ -36,7 +38,8 @@ import {
 /** The client of a caller that passes none: one for the process, so that its requests are paced together. */
 const sharedClient = new ClinicalTrialsClient();
 
-const MAX_FETCH_IDS = 20;
+/** A record can run to tens of thousands of characters, so a call takes a few. */
+const MAX_FETCH_IDS = 10;
 
 /** An NCT id; all zeros is none, and the API refuses it. */
 const NCT_ID = /^NCT(?!0{8})\d{8}$/;
@@ -218,7 +221,7 @@ function checkIds(ids: string[]): string[] {
 
 /**
  * Fetch registrations by NCT id, in the order asked for, in one request. Ids without a record are listed in `missing`.
- * Throws INVALID_INPUT for an id that is no NCT id, and for more than 20 or none.
+ * Throws INVALID_INPUT for an id that is no NCT id, and for more than 10 or none.
  */
 export async function fetchTrials(input: TrialFetchInput, client: ClinicalTrialsClient = sharedClient): Promise<TrialFetchOutput> {
   const ids = checkIds(input.ids);

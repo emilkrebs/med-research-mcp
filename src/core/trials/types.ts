@@ -30,7 +30,7 @@ export type TrialType = (typeof TRIAL_TYPES)[number];
 export interface TrialOutcome {
   measure: string;
   timeFrame?: string;
-  /** Given by {@link TrialDetail} only. */
+  /** Given by {@link TrialDetail} only, and for the primary outcomes only. */
   description?: string;
 }
 
@@ -38,7 +38,7 @@ export interface TrialPublication {
   pmid?: string;
   /** How the record lists it: "BACKGROUND", "RESULT" or "DERIVED". */
   type?: string;
-  /** Given by {@link TrialDetail} only. */
+  /** Given by {@link TrialDetail} only, for a reference without a PMID. */
   citation?: string;
 }
 
@@ -138,7 +138,7 @@ export interface TrialSearchOutput {
 }
 
 export interface TrialFetchInput {
-  /** 1 to 20 NCT ids. */
+  /** 1 to 10 NCT ids. */
   ids: string[];
 }
 

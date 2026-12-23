@@ -53,7 +53,7 @@ const interventional: RawStudy = {
     },
     outcomesModule: {
       primaryOutcomes: [{ measure: "Change From Baseline in AHI", description: "Events per hour.", timeFrame: "Baseline, Week 52" }],
-      secondaryOutcomes: [{ measure: "Percent Change From Baseline in Body Weight", timeFrame: "Baseline, Week 52" }],
+      secondaryOutcomes: [{ measure: "Percent Change From Baseline in Body Weight", timeFrame: "Baseline, Week 52", description: "Not asked for." }],
     },
     eligibilityModule: { eligibilityCriteria: "Inclusion Criteria:\n\n* BMI ≥30", healthyVolunteers: false, sex: "ALL", minimumAge: "18 Years" },
     referencesModule: {
@@ -354,7 +354,7 @@ describe("fetchTrials", () => {
     expect(result).not.toHaveProperty("warnings");
   });
 
-  it("returns the outcomes with descriptions, the arms, the eligibility and every reference", async () => {
+  it("returns the primary outcomes with descriptions, the others without, the arms, the eligibility and every reference", async () => {
     const [trial] = (await fetchTrials({ ids: ["NCT05412004"] }, clientFor({ studies: [interventional] }).client)).trials;
     expect(trial).toMatchObject({
       officialTitle: "A Master Protocol to Investigate Tirzepatide Once Weekly",
@@ -365,11 +365,11 @@ describe("fetchTrials", () => {
         { label: "Placebo_GPI1", type: "PLACEBO_COMPARATOR", interventions: ["Drug: Placebo"] },
       ],
       primaryOutcomes: [{ measure: "Change From Baseline in AHI", timeFrame: "Baseline, Week 52", description: "Events per hour." }],
-      secondaryOutcomes: [{ measure: "Percent Change From Baseline in Body Weight", timeFrame: "Baseline, Week 52" }],
       eligibility: { criteria: "Inclusion Criteria:\n\n* BMI ≥30", sex: "ALL", minimumAge: "18 Years", healthyVolunteers: false },
     });
+    expect(trial!.secondaryOutcomes).toEqual([{ measure: "Percent Change From Baseline in Body Weight", timeFrame: "Baseline, Week 52" }]);
     expect(trial!.publications).toHaveLength(4);
-    expect(trial!.publications![2]).toEqual({ pmid: "11111111", type: "BACKGROUND", citation: "A background paper." });
+    expect(trial!.publications![2]).toEqual({ pmid: "11111111", type: "BACKGROUND" });
     expect(trial!.publications![3]).toEqual({ type: "RESULT", citation: "A result without a PMID." });
     expect(trial).not.toHaveProperty("otherOutcomes");
     expect(trial!.eligibility).not.toHaveProperty("maximumAge");
@@ -401,14 +401,14 @@ describe("fetchTrials", () => {
     expect(result.trials[0]!.summary).toBe("Write to [e-mail removed], or see the registry.");
   });
 
-  it("refuses an id that is none, naming it, and more than 20", async () => {
+  it("refuses an id that is none, naming it, and more than 10", async () => {
     for (const bad of ["ISRCTN12345678", "NCT123", "NCT00000000", "NCT05412004,NCT07176325", ""]) {
       const message = await refusal((client) => fetchTrials({ ids: ["NCT05412004", bad] }, client));
       expect(message, bad).toContain(`Not a ClinicalTrials.gov id: ${JSON.stringify(bad)}`);
     }
-    const many = Array.from({ length: 21 }, (_, i) => `NCT${String(i + 1).padStart(8, "0")}`);
-    expect(await refusal((client) => fetchTrials({ ids: many }, client))).toContain("Give 1 to 20 NCT ids (got 21)");
-    expect(await refusal((client) => fetchTrials({ ids: [] }, client))).toContain("Give 1 to 20 NCT ids (got 0)");
+    const many = Array.from({ length: 11 }, (_, i) => `NCT${String(i + 1).padStart(8, "0")}`);
+    expect(await refusal((client) => fetchTrials({ ids: many }, client))).toContain("Give 1 to 10 NCT ids (got 11)");
+    expect(await refusal((client) => fetchTrials({ ids: [] }, client))).toContain("Give 1 to 10 NCT ids (got 0)");
   });
 });
 

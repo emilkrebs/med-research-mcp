@@ -445,7 +445,7 @@ describe("the trial tools", () => {
       ["trials_search", { query: "x", maxResults: 51 }, "maxResults"],
       ["trials_fetch", { ids: ["NCT05412004"], id: "1" }, "id"],
       ["trials_fetch", { ids: [] }, "ids"],
-      ["trials_fetch", { ids: Array.from({ length: 21 }, () => "NCT05412004") }, "ids"],
+      ["trials_fetch", { ids: Array.from({ length: 11 }, () => "NCT05412004") }, "ids"],
     ] as const) {
       const result = await call(name, args);
       expect(result.isError, JSON.stringify(args)).toBe(true);

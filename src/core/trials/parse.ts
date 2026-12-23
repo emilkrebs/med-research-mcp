@@ -44,7 +44,11 @@ export const SEARCH_FIELDS = [
   "VersionHolder",
 ];
 
-/** The `fields` of a fetch: those of a search, and what {@link parseTrialDetail} adds. */
+/**
+ * The `fields` of a fetch: those of a search, and what {@link parseTrialDetail} adds. Secondary and other outcomes come
+ * without their descriptions: a record can have dozens (NCT04173273 has 68 secondary ones, and printed at 68,000
+ * characters with their descriptions, 2026-12-23), and the measure and time frame are what a paper is compared with.
+ */
 export const DETAIL_FIELDS = [
   ...SEARCH_FIELDS,
   "NCTIdAlias",
@@ -59,10 +63,8 @@ export const DETAIL_FIELDS = [
   "PrimaryOutcomeDescription",
   "SecondaryOutcomeMeasure",
   "SecondaryOutcomeTimeFrame",
-  "SecondaryOutcomeDescription",
   "OtherOutcomeMeasure",
   "OtherOutcomeTimeFrame",
-  "OtherOutcomeDescription",
   "EligibilityCriteria",
   "Sex",
   "MinimumAge",
@@ -177,11 +179,14 @@ function outcomes(raw: RawOutcome[] | undefined, withDescription: boolean): Tria
   });
 }
 
-/** Every reference for a detail; for a search, the PMIDs of those of {@link SEARCH_REFERENCE_TYPES}. */
+/**
+ * Every reference for a detail, with its citation when it has no PMID to look it up by (NCT00000620 has 128 references);
+ * for a search, the PMIDs of those of {@link SEARCH_REFERENCE_TYPES}.
+ */
 function publications(study: RawStudy, detail: boolean): TrialPublication[] {
   return (study.protocolSection?.referencesModule?.references ?? []).flatMap(({ pmid, type, citation }) => {
     if (!detail && !(pmid && type && SEARCH_REFERENCE_TYPES.has(type))) return [];
-    const publication = present({ pmid: text(pmid), type: text(type), citation: detail ? text(citation) : undefined });
+    const publication = present({ pmid: text(pmid), type: text(type), citation: detail && !pmid ? text(citation) : undefined });
     return Object.keys(publication).length > 0 ? [publication] : [];
   });
 }
@@ -251,8 +256,8 @@ export function parseTrialDetail(study: RawStudy): TrialDetail | undefined {
     summary: text(section.descriptionModule?.briefSummary),
     otherIds: texts([ids?.orgStudyIdInfo?.id, ...(ids?.secondaryIdInfos ?? []).map((other) => other.id)]),
     arms,
-    secondaryOutcomes: outcomes(section.outcomesModule?.secondaryOutcomes, true),
-    otherOutcomes: outcomes(section.outcomesModule?.otherOutcomes, true),
+    secondaryOutcomes: outcomes(section.outcomesModule?.secondaryOutcomes, false),
+    otherOutcomes: outcomes(section.outcomesModule?.otherOutcomes, false),
     eligibility: eligibility(study),
   });
 }

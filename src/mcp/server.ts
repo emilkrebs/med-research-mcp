@@ -555,10 +555,10 @@ const trialsFetchShape = {
   ids: z
     .array(z.string().trim().min(1, "An id can't be empty."))
     .min(1)
-    .max(20)
+    .max(10)
     .describe(
-      // Records differ widely in size: NCT07984756 prints at about 1,000 characters, NCT04173273, with 68 secondary
-      // outcomes, at about 68,000 (2026-12-23).
+      // Records differ widely in size: NCT07984756 prints at about 1,000 characters, NCT05412004 at 8,200 and NCT04173273,
+      // with 68 secondary outcomes, at 25,900 (2026-12-23).
       "NCT ids (NCT and 8 digits), from trials_search or an article. A record with many outcomes runs to tens of " +
         "thousands of characters, so ask only for those you need.",
     ),
