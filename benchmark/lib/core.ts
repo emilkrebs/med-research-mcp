@@ -23,6 +23,7 @@ export {
   parseChinaRXiv,
   STUDY_TYPES,
   NcbiClient,
+  ClinicalTrialsClient,
   PubMedAdapter,
   ChinaRXivAdapter,
   LRUBackend,
