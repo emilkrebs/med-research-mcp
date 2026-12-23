@@ -10,7 +10,7 @@ import {
 } from "../src/core/grader";
 import { mergeDuplicate } from "../src/core/search/dedupe";
 import { STUDY_TYPES } from "../src/core/types";
-import type { Correction, NcbiArticle } from "../src/core/types";
+import type { Correction, Article } from "../src/core/types";
 
 const pt = (...publicationTypes: string[]) => classifyDesign({ title: "", publicationTypes });
 
@@ -223,7 +223,7 @@ describe("classifyDesign — no metadata", () => {
 });
 
 describe("classifyArticle / rankKey / DESIGN_TIER", () => {
-  const base: NcbiArticle = {
+  const base: Article = {
     id: "1",
     title: "Creatine and cognition",
     abstract: "A randomized controlled trial in 40 adults.",

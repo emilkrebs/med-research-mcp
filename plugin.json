@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "med-research",
-  "version": "0.8.3",
-  "description": "Evidence-graded scientific literature search across PubMed, Europe PMC, ChinaXiv and RussiaRxiv, plus full-text resolution — three MCP tools with EBM appraisal and setup skills.",
+  "version": "0.9.0",
+  "description": "Evidence-graded scientific literature search across PubMed, Europe PMC, ChinaXiv and RussiaRxiv, plus full-text resolution and ClinicalTrials.gov registrations — five MCP tools with EBM appraisal and setup skills.",
   "author": {
     "name": "Emil Krebs",
     "email": "hello@emilkrebs.dev"
@@ -17,6 +17,7 @@
     "model-context-protocol",
     "evidence-grading",
     "supplements",
-    "evidence-based-medicine"
+    "evidence-based-medicine",
+    "clinicaltrials"
   ]
 }

@@ -18,6 +18,7 @@ Requires Node.js 22.22.2 or later on 22, 24.15.0 or later on 24, or 26+ (the flo
 | `npm run start:http` | Run the built HTTP server (`node dist/http/index.js`); see [hosting.md](hosting.md). |
 | `npm test` | Run the test suite with [vitest](https://vitest.dev/). `npm run test:watch` re-runs on change. |
 | `npm run typecheck` | Type-check without emitting. |
+| `npm run check:live` | Ask the live upstream databases a few small things and check the shape of the answers ([below](#live-check)). |
 | `npm run build:mcpb` | Bundle the server with esbuild and pack `dist/med-research-mcp.mcpb` for Claude Desktop (see below). |
 
 The build uses tsup rather than plain `tsc` because it emits **both ESM and CommonJS** for every entry point (`dist/core/index.js` and `.cjs`, and so on). The MCP server runs as ESM, while CommonJS consumers `require()` `med-research-mcp/core` from the same package. A plain `tsc` build produces one module format and would break one side. Both builds inline the package version (`__MED_RESEARCH_VERSION__`, read by `src/core/version.ts`), because the `.mcpb` bundle ships without a `package.json`.
@@ -28,7 +29,7 @@ The `.mcpb` is one esbuild bundle plus two exceptions ([`scripts/build-mcpb.mjs`
 
 | Path | Contents |
 | --- | --- |
-| `src/core/` | The library: search, adapters, grader, full text, cache. No MCP dependency. See [how-it-works.md](how-it-works.md#architecture). |
+| `src/core/` | The library: search, adapters, grader, full text, trial registrations, cache. No MCP dependency. See [how-it-works.md](how-it-works.md#architecture). |
 | `src/mcp/` | The MCP server (`server.ts`) and its stdio entry (`index.ts`). |
 | `src/http/` | The Streamable HTTP entry for hosted deployments. |
 | `skills/` | The agent skills, shipped in the npm package. |
@@ -49,6 +50,17 @@ The `.mcpb` is one esbuild bundle plus two exceptions ([`scripts/build-mcpb.mjs`
 ## CI
 
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs on every push to `main` and every pull request, on Node 22.22.2, 24 and 26: typecheck, the registry metadata check, tests, both builds, a smoke test that unpacks the `.mcpb`, checks it answers `initialize` with the package version and resolves an HTML page and a PDF through it from a local server, and the benchmark harness's offline tests.
+
+## Live check
+
+The tests are offline, so they can't notice an upstream changing its answers. `npm run check:live` ([`scripts/check-live.ts`](../scripts/check-live.ts)) asks PubMed, Europe PMC, the ChinaRxiv API, Unpaywall and ClinicalTrials.gov one or two small things each through the library: a search and a fetch of long-settled records, a search of ChinaXiv and of RussiaRxiv, an open-access full text by PMCID, an Unpaywall lookup, and a trial search and fetch. It asserts only what can't change (an id, a type, a field that is there), never a count or an order. It prints a line per check and exits 1 unless every one is `ok`:
+
+- `CHANGED`: the upstream answered, but not in the expected shape. Look at the reason, then at the adapter or client that reads that answer.
+- `UNREACHABLE`: no answer to judge (network, timeout, 5xx, 429). Run it again later.
+
+The upstreams are asked at the same time, each one in turn, and a run ends within a minute. It reads the same environment variables as the server (`NCBI_EMAIL`, `NCBI_API_KEY`, …); without any, requests carry the project's contact address.
+
+[`.github/workflows/live.yml`](../.github/workflows/live.yml) runs it every Wednesday at 06:00 UTC, and on a manual dispatch, without secrets. It doesn't run on pull requests: an upstream's outage must not block a merge.
 
 ## Next releases
 
@@ -85,7 +97,7 @@ The job publishes nothing when `main` has moved past the checkout during the run
 
 Publishing the release runs [`publish.yml`](../.github/workflows/publish.yml). It checks that the tag is `v` plus the version in `package.json` and that the release's pre-release setting matches the version, runs the registry metadata check, the typecheck and tests, and runs `npm publish` with [trusted publishing](https://docs.npmjs.com/trusted-publishers): no token, and npm adds provenance. A pre-release goes to the `next` dist-tag and any other version to `latest`; a version that went to `latest` then goes to the MCP registry too ([below](#the-registry-entry)). The trusted publisher on npmjs.com names the workflow file and the `publish` environment, so renaming either stops publishing until it's changed there too. A run that fails before `npm publish` has published nothing: fix the cause and re-run it, or, if the fix needs a new commit, delete the release and its tag and create them again.
 
-Once it has published, check the package the way a client runs it, from a directory outside the repository and with no environment variables set: it must start, keep stdout clean (stdout is the MCP channel; logs go to stderr), and list three tools.
+Once it has published, check the package the way a client runs it, from a directory outside the repository and with no environment variables set: it must start, keep stdout clean (stdout is the MCP channel; logs go to stderr), and list five tools.
 
 ```bash
 cd "$(mktemp -d)"

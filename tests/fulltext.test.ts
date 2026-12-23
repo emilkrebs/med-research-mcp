@@ -33,7 +33,7 @@ function fakeClient(
     summary?: Article | null;
     abstract?: string;
     /** What efetch adds to the summary, as the real one returns it. */
-    efetched?: { publicationTypes?: string[]; meshHeadings?: string[]; corrections?: Correction[] };
+    efetched?: { publicationTypes?: string[]; meshHeadings?: string[]; corrections?: Correction[]; registrations?: Article["registrations"] };
     onEsummary?: () => void;
     onEfetch?: () => void;
     tool?: string;
@@ -55,6 +55,7 @@ function fakeClient(
         publicationTypes: opts.efetched?.publicationTypes ?? [],
         meshHeadings: opts.efetched?.meshHeadings ?? [],
         corrections: opts.efetched?.corrections ?? [],
+        registrations: opts.efetched?.registrations ?? [],
       });
       return m;
     },
@@ -1383,6 +1384,14 @@ describe("fetchFulltext — the record's standing, said first", () => {
     // The summary search and fetch find under the bare PMID now has what efetch added, next to the abstract it cached.
     expect(cache.getAbstract("12345678")).toBe("Abstract from efetch.");
     expect(cache.getSummary("12345678")).toMatchObject({ corrections: [{ type: "RetractionIn", id: NOTICE_ID }], publicationTypes: ["Randomized Controlled Trial", "Retracted Publication"] });
+  });
+
+  it("puts efetch's trial registrations on the summary it caches, which search and fetch serve without asking efetch again", async () => {
+    const cache = new LRUBackend();
+    const registrations = [{ registry: "ClinicalTrials.gov", id: "NCT05412004" }];
+    const client = fakeClient({ summary: ESUMMARY, abstract: "Abstract from efetch.", efetched: { registrations } });
+    await fetchFulltext({ id: "12345678" }, cache, client, nothing());
+    expect(cache.getSummary("12345678")?.registrations).toEqual(registrations);
   });
 
   it("knows the record from efetch alone for a PMID given with its DOI and no cached summary", async () => {

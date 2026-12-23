@@ -1,11 +1,11 @@
 ---
 name: med-research
-description: Use when researching biomedical, supplement, peptide, or longevity evidence with the med-research-mcp MCP server (tools literature_search, literature_fetch, literature_fulltext). Covers writing precise PubMed queries with field tags, reading study designs (studyType, 0-5 designTier, flags), classifying unlabeled papers from the abstract, the ground rules of weighing evidence, choosing between search/fetch/fulltext, multi-database searches, and how to report findings. Three few-shot patterns (lookup, synthesis, bullshit) show the exact workflow. Trigger on questions about what the research/evidence says for a compound, dose, intervention, or biomarker.
+description: Use when researching biomedical, supplement, peptide, or longevity evidence with the med-research-mcp MCP server (tools literature_search, literature_fetch, literature_fulltext, trials_search, trials_fetch). Covers writing precise PubMed queries with field tags, reading study designs (studyType, 0-5 designTier, flags), classifying unlabeled papers from the abstract, the ground rules of weighing evidence, choosing between search/fetch/fulltext, multi-database searches, trial registrations, and how to report findings. Three few-shot patterns (lookup, synthesis, bullshit) show the exact workflow. Trigger on questions about what the research/evidence says for a compound, dose, intervention, or biomarker.
 ---
 
 # Using the med-research-mcp MCP
 
-Three tools, a triage-first workflow. **Always start with `literature_search`** (free, designs labeled from NLM metadata), drill into papers with `literature_fetch`, and use `literature_fulltext` only when the abstract isn't enough.
+Three literature tools in a triage-first workflow, and two for trial registrations (below). **Always start a question about evidence with `literature_search`** (free, designs labeled from NLM metadata), drill into papers with `literature_fetch`, and use `literature_fulltext` only when the abstract isn't enough.
 
 ## Decision flow
 
@@ -86,6 +86,16 @@ Apply these to every answer, not only pivotal ones.
 - `literature_fulltext({id:"39123456"})` — article body as markdown via Europe PMC (records with a `pmcid`) → Unpaywall → proxy → DOI; otherwise the abstract, and `warning` says what each route answered or skipped (a record without a DOI skips Unpaywall and the publisher's site; an id of Europe PMC may come with its `url` for a browser). A result's `id` works alone, with its prefix (`CBA:644599`; a bare number is a PMID, also written `PMID:…` or `MED:…`); `doi` is only for an id Europe PMC doesn't know, as `10.…` or a doi.org link; a `url` is not a DOI. `warning` opens with `RETRACTED:`, `NOTICE:` or `EXPRESSION OF CONCERN:` when the record has that flag, even if the text came (say so first); it reads the record as the databases report it at the time, so the flags of search or fetch are the authority. A long text comes in parts: while `nextOffset` is set, call again with `offset: nextOffset`. An abstract returned in place of the text is cut to `maxChars` (`truncated: true`, no `nextOffset`): `literature_fetch` returns it whole. A PMCID, `PPR…` or `chinaxiv-…`/`ru-…` id that doesn't exist is `NOT_FOUND`.
 - NCBI is rate-limited: parallel calls are **safe** but don't run faster. Prefer a few precise queries.
 - A broad query is not an error: past 10,000 PubMed records the page comes with a warning that names the count (Europe PMC warns on the page that reaches its 10,000th record); narrow it (a `[tiab]` term, an `AND` clause, a `dateRange`) before relying on the records. Errors: `RATE_LIMIT` (the server already retried; wait `retryAfter`); `NETWORK_ERROR`/`PARSE_FAILURE` (retry once, then say the DB is unreachable); `TIMEOUT` (retry, then ask for an earlier page or narrow the query); `INVALID_INPUT` and schema errors (fix the parameter named: database ids are lower case and a list of them is not empty, `language` is a two-letter code, dates must exist, a query needs a search term, not only quotes, brackets, operators or field tags; retrying the same one never helps). In a multi-database search, a database that fails while others answer shows up only in `warnings` (`<database> search failed: …`): say which is missing, never report it as "no studies found".
+
+## Trial registrations (ClinicalTrials.gov)
+
+`trials_search` and `trials_fetch` (1–10 NCT ids) are for ongoing, stopped or unpublished trials, and for a paper's registered outcomes: fetch the `ClinicalTrials.gov` id in a PubMed record's `registrations`. Without one, search with `pmid`; a hit whose `publications` give the paper the type `BACKGROUND` only cites it.
+
+- A registration is a plan, not evidence: never cite it as a finding. Cite its NCT id for what was registered and where the trial stands.
+- `hasResults: true` means results are on the record's page (`url`); these tools don't return them.
+- Only the record's current version is shown.
+- Other registries are not searched, so no hit is not "no trial".
+- Query with plain words, not PubMed tags, and put no patient details in it.
 
 ## Reporting
 

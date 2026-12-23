@@ -10,10 +10,10 @@ import { SovietRxivAdapter } from "../src/core/adapters/russiarxiv";
 import { canonicalPmid } from "../src/core/ids";
 import type { AdapterHttp } from "../src/core/adapters/http";
 import type { DatabaseAdapter } from "../src/core/adapters/types";
-import type { NcbiArticle } from "../src/core/types";
+import type { Article } from "../src/core/types";
 import { createServer } from "../src/mcp/server";
 
-const article = (id: string, extra: Partial<NcbiArticle> = {}): NcbiArticle => ({
+const article = (id: string, extra: Partial<Article> = {}): Article => ({
   id,
   title: `Article ${id}`,
   authors: [],
@@ -26,7 +26,7 @@ const article = (id: string, extra: Partial<NcbiArticle> = {}): NcbiArticle => (
 /** A fake adapter serving fixed articles, that records the ids it was asked for; `normalizeId` as given. */
 function recordingAdapter(
   id: string,
-  articles: NcbiArticle[],
+  articles: Article[],
   normalizeId?: (id: string) => string,
 ): { adapter: DatabaseAdapter; asked: string[][] } {
   const asked: string[][] = [];

@@ -1,4 +1,4 @@
-/** The pacing of NCBI's requests: serialized, and spaced to stay under its rate limit. */
+/** The pacing of NCBI's requests (and of ClinicalTrials.gov's, ../trials/client.ts): serialized, and spaced to stay under a rate limit. */
 
 import { SECOND_MS, sleep } from "../time.js";
 

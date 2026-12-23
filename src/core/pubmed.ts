@@ -59,7 +59,7 @@ function pageNumber(input: SearchInput): number {
 
 /**
  * The abstracts of the PMIDs, cache-first, and efetch for the missing ones and for every freshly fetched summary: only
- * efetch carries MeSH, and its links and publication types are the freshest. A summary is cached
+ * efetch is read for MeSH and trial registrations, and its links and publication types are the freshest. A summary is cached
  * only once efetch has succeeded for it; caching it earlier would keep its MeSH headings from
  * being loaded for SUMMARY_TTL_MS after a failed efetch. `failed` says that efetch did.
  */
@@ -167,7 +167,7 @@ export async function searchPubMed(
 /**
  * Fetch full metadata + abstracts for one or more PMIDs.
  * Pure data tool — no grading, unlike `fetchLiterature`, which classifies what its adapters fetch with this.
- * The calling agent does its own analysis on the returned NcbiArticle objects.
+ * The calling agent does its own analysis on the returned Article objects.
  */
 export async function fetchPubMed(
   input: FetchInput,
@@ -183,7 +183,7 @@ export async function fetchPubMed(
   const missing = input.ids.filter((pmid) => !allArticles.has(pmid));
 
   // Abstracts (best-effort, cache-aware). efetch also runs for every freshly
-  // fetched summary: only efetch carries MeSH, and its links and publication types are the freshest.
+  // fetched summary: only efetch is read for MeSH and trial registrations, and its links and publication types are the freshest.
   // As in searchPubMed, a summary is cached only once efetch has succeeded for it.
   const pmidsWithSummary = [...allArticles.keys()];
   for (const pmid of pmidsWithSummary) {

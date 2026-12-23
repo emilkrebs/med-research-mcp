@@ -1,0 +1,11 @@
+{
+  // Type-checks the TypeScript scripts, part of `npm run typecheck`. tsconfig.json
+  // covers src only, whose output is the package, and tsx runs a script without
+  // checking its types.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "."
+  },
+  "include": ["scripts/**/*.ts"]
+}

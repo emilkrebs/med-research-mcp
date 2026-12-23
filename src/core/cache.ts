@@ -144,8 +144,10 @@ export class NullCache implements Cache {
  * 4 (0.8.2): a full text is kept under the source it was fetched from, and with the DOI it belongs to (see
  * `fulltextCacheKey` in fulltext/cache-keys.ts); earlier versions kept it under the id the caller asked with, which could
  * hold the text of another article, and the table has a `doi` column.
+ * 5 (0.9.0): a PubMed summary holds the record's trial registry numbers (`Article.registrations`); summaries of earlier
+ * versions lack them, and a cached abstract would keep efetch from being asked for them.
  */
-export const CACHE_FORMAT_VERSION = 4;
+export const CACHE_FORMAT_VERSION = 5;
 
 const SUMMARIES = `summaries_v${CACHE_FORMAT_VERSION}`;
 const ABSTRACTS = `abstracts_v${CACHE_FORMAT_VERSION}`;

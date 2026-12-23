@@ -13,10 +13,10 @@ import { LRUBackend } from "../src/core/cache";
 import { NcbiClient } from "../src/core/pubmed";
 import { PubMedAdapter } from "../src/core/adapters/pubmed";
 import type { DatabaseAdapter } from "../src/core/adapters/types";
-import type { NcbiArticle, SearchInput } from "../src/core/types";
+import type { Article, SearchInput } from "../src/core/types";
 
 /** A fake adapter that serves a fixed set of articles from memory. */
-function fakeAdapter(id: string, articles: NcbiArticle[], count = articles.length): DatabaseAdapter {
+function fakeAdapter(id: string, articles: Article[], count = articles.length): DatabaseAdapter {
   return {
     id,
     name: id,
@@ -25,7 +25,7 @@ function fakeAdapter(id: string, articles: NcbiArticle[], count = articles.lengt
   };
 }
 
-const pubmedMeta: NcbiArticle = {
+const pubmedMeta: Article = {
   id: "1",
   title: "Effects of creatine supplementation: a meta-analysis",
   authors: ["Doe J"],
@@ -35,7 +35,7 @@ const pubmedMeta: NcbiArticle = {
   publicationTypes: ["Meta-Analysis"],
 };
 
-const scieloReview: NcbiArticle = {
+const scieloReview: Article = {
   id: "S1",
   title: "A review of creatine in sport",
   authors: ["García M"],
@@ -47,7 +47,7 @@ const scieloReview: NcbiArticle = {
   language: "es",
 };
 
-const chinaxivRct: NcbiArticle = {
+const chinaxivRct: Article = {
   id: "C1",
   title: "A randomized controlled trial of a peptide",
   authors: ["Wang L"],
@@ -59,7 +59,7 @@ const chinaxivRct: NcbiArticle = {
   language: "zh",
 };
 
-const epmcRct: NcbiArticle = {
+const epmcRct: Article = {
   id: "E1",
   title: "Creatine supplementation in older adults",
   authors: ["Smith J"],
@@ -71,7 +71,7 @@ const epmcRct: NcbiArticle = {
   database: "europepmc",
 };
 
-const scieloPlain: NcbiArticle = {
+const scieloPlain: Article = {
   id: "S2",
   title: "Metabolic pathways of creatine",
   authors: ["López P"],
@@ -302,8 +302,8 @@ describe("searchLiterature fan-out", () => {
 
   describe("total across several databases", () => {
     // Two databases hold the same records: the sum counted each twice, 4 for 2 articles.
-    const shared: NcbiArticle[] = [pubmedMeta, { ...epmcRct, id: "2", doi: "10.1234/second" }];
-    const copies = (id: string): NcbiArticle[] => shared.map((a) => ({ ...a, id: `${id}-${a.id}` }));
+    const shared: Article[] = [pubmedMeta, { ...epmcRct, id: "2", doi: "10.1234/second" }];
+    const copies = (id: string): Article[] => shared.map((a) => ({ ...a, id: `${id}-${a.id}` }));
 
     it("counts a record held by two databases twice, and says how many each database reported", async () => {
       const out = await searchLiterature({ query: "x", database: "all" }, new LRUBackend(), [
@@ -848,14 +848,14 @@ describe("searchLiterature fan-out", () => {
 
   describe("abstractMaxChars", () => {
     const LONG = "alpha beta gamma delta epsilon"; // 30 characters
-    const record = (id: string, abstract?: string, extra: Partial<NcbiArticle> = {}): NcbiArticle => ({
+    const record = (id: string, abstract?: string, extra: Partial<Article> = {}): Article => ({
       ...pubmedMeta,
       id,
       doi: undefined,
       ...(abstract !== undefined ? { abstract } : {}),
       ...extra,
     });
-    const search = (articles: NcbiArticle[], abstractMaxChars?: number) =>
+    const search = (articles: Article[], abstractMaxChars?: number) =>
       searchLiterature({ query: "x", ...(abstractMaxChars !== undefined ? { abstractMaxChars } : {}) }, new LRUBackend(), [fakeAdapter("pubmed", articles)]);
 
     it("returns whole abstracts when absent, whatever their length", async () => {
@@ -972,7 +972,7 @@ describe("searchLiterature fan-out", () => {
   });
 
   describe("a retraction indexed in only one database", () => {
-    const retractedPubmed: NcbiArticle = {
+    const retractedPubmed: Article = {
       ...epmcRct,
       id: "P9",
       doi: "10.1234/EPMC",
@@ -1020,7 +1020,7 @@ describe("searchLiterature fan-out", () => {
   it('orders by date, not design tier, with sort "date"', async () => {
     // The review's semaglutide 2015–2018 search: PubMed returned these newest first, and 0.6.0
     // re-sorted them by tier (Aug, Apr, Mar, Feb, Nov-Dec, …).
-    const record = (id: string, pubDate: string, publicationTypes: string[], database?: string): NcbiArticle => ({
+    const record = (id: string, pubDate: string, publicationTypes: string[], database?: string): Article => ({
       id, title: id, authors: [], journal: "J", pubDate, publicationTypes, ...(database ? { database } : {}),
     });
     const pubmed = [
@@ -1127,7 +1127,7 @@ describe("searchLiterature fan-out", () => {
   });
 
   it("merges a DOI-less record that two adapters returned from the same database", async () => {
-    const soviet: NcbiArticle = { ...pubmedMeta, id: "ru-196201.58177", doi: undefined, database: "russiarxiv", publicationTypes: [] };
+    const soviet: Article = { ...pubmedMeta, id: "ru-196201.58177", doi: undefined, database: "russiarxiv", publicationTypes: [] };
     // The chinaxiv adapter with language "ru" and the russiarxiv adapter search the same corpus.
     const out = await searchLiterature({ query: "x", database: "all", language: "ru" }, new LRUBackend(), [
       { ...fakeAdapter("chinaxiv", [soviet]), id: "chinaxiv" },
@@ -1207,7 +1207,7 @@ describe("searchLiterature input and design filters", () => {
   });
 
   it("names the study types below minDesignTier, and doesn't blame the animal-study label for them", async () => {
-    const vet: NcbiArticle = { ...epmcRct, id: "V1", doi: "10.1/vet", publicationTypes: ["Clinical Trial, Veterinary"] };
+    const vet: Article = { ...epmcRct, id: "V1", doi: "10.1/vet", publicationTypes: ["Clinical Trial, Veterinary"] };
     const out = await searchLiterature(
       { query: "x", database: "europepmc", studyTypes: ["animal-study", "review", "randomized-controlled-trial"], minDesignTier: 2 },
       new LRUBackend(),
@@ -1222,14 +1222,14 @@ describe("searchLiterature input and design filters", () => {
 
   it("explains an animal-study filter that finds none: lab-animal studies show up as a flag instead", async () => {
     // The review's semaglutide search: no veterinary record, so no animal-study label (2026-10-22).
-    const mouseStudy: NcbiArticle = { ...epmcRct, id: "M1", publicationTypes: ["Journal Article"], meshHeadings: ["Animals", "Mice"] };
+    const mouseStudy: Article = { ...epmcRct, id: "M1", publicationTypes: ["Journal Article"], meshHeadings: ["Animals", "Mice"] };
     const out = await searchLiterature({ query: "x", database: "europepmc", studyTypes: ["animal-study"] }, new LRUBackend(), [
       fakeAdapter("europepmc", [mouseStudy]),
     ]);
     expect(out.articles).toEqual([]);
     expect(out.warnings).toEqual([expect.stringContaining("filter kept 0 of the 1 records"), expect.stringContaining("flagged animals-not-humans")]);
 
-    const vet: NcbiArticle = { ...epmcRct, id: "V1", publicationTypes: ["Clinical Trial, Veterinary"] };
+    const vet: Article = { ...epmcRct, id: "V1", publicationTypes: ["Clinical Trial, Veterinary"] };
     const found = await searchLiterature({ query: "x", database: "europepmc", studyTypes: ["animal-study"] }, new LRUBackend(), [
       fakeAdapter("europepmc", [vet]),
     ]);
@@ -1374,7 +1374,7 @@ describe("searchLiterature paging", () => {
   });
 
   it("doesn't call a page past the last result when it holds records, is the first or found nothing, and names the databases that answered when one failed", async () => {
-    const adapter = (articles: NcbiArticle[], count: number) => fakeAdapter("pubmed", articles, count);
+    const adapter = (articles: Article[], count: number) => fakeAdapter("pubmed", articles, count);
     const filled = await searchLiterature({ query: "x", page: 2 }, new LRUBackend(), [adapter([pubmedMeta], 11)]);
     expect(filled.warnings).toBeUndefined();
     // Records that the filter then drops were still found on the page.
@@ -1458,7 +1458,7 @@ describe("fetchLiterature", () => {
 
   describe("grading", () => {
     // A model that looked up a retracted RCT by PMID got no studyType, designTier or flags, and missed that the design is graded.
-    const retractedRct: NcbiArticle = {
+    const retractedRct: Article = {
       ...epmcRct,
       id: "9",
       doi: "10.1234/retracted",
@@ -1483,8 +1483,8 @@ describe("fetchLiterature", () => {
     });
 
     it("grades the complete records of an adapter that serves them separately, and returns the whole abstract", async () => {
-      const preview: NcbiArticle = { ...chinaxivRct, abstract: "short preview", abstractTruncated: true };
-      const complete: NcbiArticle = { ...chinaxivRct, abstract: "the complete abstract, which goes on far past the preview" };
+      const preview: Article = { ...chinaxivRct, abstract: "short preview", abstractTruncated: true };
+      const complete: Article = { ...chinaxivRct, abstract: "the complete abstract, which goes on far past the preview" };
       const adapter: DatabaseAdapter = { ...fakeAdapter("chinaxiv", [preview]), fetchFull: async () => [complete] };
       const out = await fetchLiterature({ ids: ["C1"], database: "chinaxiv" }, new LRUBackend(), adapter);
       expect(out.articles[0]).toMatchObject({ abstract: complete.abstract, studyType: "unknown", designTier: null });

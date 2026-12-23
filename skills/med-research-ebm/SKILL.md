@@ -106,7 +106,7 @@ your question [26]. Ask:
 ## Bias beyond the single study
 
 - **Funding source & conflicts of interest**: manufacturer sponsorship of drug and device studies leads to more favorable efficacy results and conclusions, a bias that standard risk-of-bias tools don't capture [27]. Check the funding and conflict-of-interest statements and the sponsor.
-- **Selective publication & outcome switching**: compare the published outcomes to the registered protocol on **ClinicalTrials.gov**, **ISRCTN**, or **EU-CTR**; misreported outcomes are common even in top journals [28]. Missing or re-labeled outcomes are a red flag.
+- **Selective publication & outcome switching**: compare the published outcomes to the registered protocol on **ClinicalTrials.gov**, **ISRCTN**, or **EU-CTR**; misreported outcomes are common even in top journals [28]. Missing or re-labeled outcomes are a red flag. For ClinicalTrials.gov, `trials_fetch` the NCT id (in a PubMed record's `registrations`, or the abstract) for the primary and secondary outcomes with their time frames. It shows only the record's current version: compare `firstSubmitted`, `startDate` and `lastUpdated`, and look at the record's history on clinicaltrials.gov for what was registered at the start. Check other registries by hand.
 - **Replication & pre-registration**: a single study, however good, is a hypothesis. Small, flexible, single positive studies are often false [29]. Independent replication — ideally pre-registered and by a non-conflicted group — is the real test.
 - **Data integrity**: gross inconsistencies, impossible variance, duplicated images, or reported means that are impossible for the sample size (the GRIM test [30]) signal errors or fabrication.
 

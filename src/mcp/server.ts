@@ -2,8 +2,8 @@
  * MCP server construction for med-research-mcp.
  *
  * `createServer()` builds a fully wired McpServer — cache, NCBI client, the
- * shared-client PubMed adapter and the three literature_* tools — without
- * touching stdio, env warnings or process signals. `index.ts` is the CLI that
+ * shared-client PubMed adapter, the three literature_* tools and the two trials_*
+ * tools — without touching stdio, env warnings or process signals. `index.ts` is the CLI that
  * connects it to stdio; the benchmark connects it to an in-memory transport.
  */
 
@@ -12,9 +12,11 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import {
   adaptersFor,
+  ClinicalTrialsClient,
   createCache,
   fetchFulltext,
   fetchLiterature,
+  fetchTrials,
   getAdapter,
   isMedResearchError,
   LRUBackend,
@@ -22,7 +24,10 @@ import {
   PROJECT_CONTACT_EMAIL,
   PubMedAdapter,
   searchLiterature,
+  searchTrials,
   STUDY_TYPES,
+  TRIAL_STATUSES,
+  TRIAL_TYPES,
   type Cache,
   type CacheBackend,
   type DatabaseAdapter,
@@ -75,7 +80,7 @@ const DATABASE_OR_ALL = z.enum([...DATABASES, "all"]);
 /** A date as PubMed reads it; the other adapters expand a year or month to its first or last day. */
 const isoDate = z.string().regex(/^\d{4}(?:[-/]\d{1,2}(?:[-/]\d{1,2})?)?$/, "Use YYYY-MM-DD, YYYY-MM or YYYY.");
 
-/** Every literature tool only reads, from third-party databases: the annotations all three carry. */
+/** Every tool only reads, from third-party databases: the annotations all of them carry. */
 const READ_ONLY_ANNOTATIONS = { readOnlyHint: true, openWorldHint: true } as const;
 
 export interface CreateServerOptions {
@@ -85,20 +90,23 @@ export interface CreateServerOptions {
   ncbi?: NcbiClient;
   /** Unpaywall client for literature_fulltext; sharing one reuses its answers. Defaults to a new client. */
   unpaywall?: UnpaywallClient;
+  /** ClinicalTrials.gov client of the trials_* tools; sharing one paces all their requests. Defaults to a new client. */
+  trials?: ClinicalTrialsClient;
   /**
-   * Time in ms a literature_search or literature_fetch call's database requests get, retries and
-   * waiting in the NCBI queue included (see ../core/request.ts). None by default; the HTTP server sets
+   * Time in ms a literature_search, literature_fetch or trials_* call's database requests get, retries and
+   * waiting in a client's queue included (see ../core/request.ts). None by default; the HTTP server sets
    * one, to answer before a gateway gives up. literature_fulltext has none: its pages are fetched with
    * their own timeout, and a cut-off abstract lookup would leave its fallback without the abstract.
    */
   callBudgetMs?: number;
 }
 
-/** What the three tools share, built once per server by {@link sharedDependencies}. */
+/** What the tools share, built once per server by {@link sharedDependencies}. */
 interface ToolDeps {
   cache: Cache;
   ncbi: NcbiClient;
   unpaywall: UnpaywallClient;
+  trials: ClinicalTrialsClient;
   /** PubMed adapter over `ncbi`, used in place of the registry's own (which would make a second client). */
   ncbiAdapter: PubMedAdapter;
   /** See {@link CreateServerOptions.callBudgetMs}. */
@@ -118,7 +126,14 @@ function sharedDependencies(options: CreateServerOptions): ToolDeps {
   // NCBI adapter bound to the shared NcbiClient so all literature_* tools reuse
   // the same rate limiter (the registry's default adapter would otherwise create
   // a second client).
-  return { cache, ncbi, unpaywall, ncbiAdapter: new PubMedAdapter(ncbi), callBudgetMs: options.callBudgetMs };
+  return {
+    cache,
+    ncbi,
+    unpaywall,
+    trials: options.trials ?? new ClinicalTrialsClient(),
+    ncbiAdapter: new PubMedAdapter(ncbi),
+    callBudgetMs: options.callBudgetMs,
+  };
 }
 
 /** Adapters for a search, with the shared-client PubMed adapter swapped in. Throws INVALID_INPUT for an unknown id. */
@@ -175,6 +190,8 @@ export function createServer(options: CreateServerOptions = {}): McpServer {
   registerSearchTool(server, deps);
   registerFetchTool(server, deps);
   registerFulltextTool(server, deps);
+  registerTrialSearchTool(server, deps);
+  registerTrialFetchTool(server, deps);
   return server;
 }
 
@@ -463,5 +480,104 @@ function registerFulltextTool(server: McpServer, deps: ToolDeps): void {
           { unpaywall: deps.unpaywall },
         ),
       ),
+  );
+}
+
+// ─── trials_search, trials_fetch ────────────────────────────────
+
+// What a registration is and is not: said by both trial tools, whose descriptions a model may read alone.
+const REGISTRATION_CAVEATS =
+  "A registration is a plan, not evidence of effect: don't report it as a finding. hasResults and resultsPosted mean " +
+  "results are on the registry page (url), which these tools don't return. Only a record's current version is shown, " +
+  "so outcomes may differ from those registered at the start; earlier versions are in the record's history on " +
+  "clinicaltrials.gov. ";
+
+const trialsSearchShape = {
+  query: z
+    .string()
+    .trim()
+    .min(1, "The query is empty.")
+    .optional()
+    .describe(
+      "Words, all required (ANDed): condition, intervention, acronym or sponsor. Upper-case OR and NOT, parentheses, " +
+        "quotes and AREA[Field] expressions work; PubMed tags such as [tiab] don't, and a PMID goes in pmid. It is sent " +
+        "to ClinicalTrials.gov: never include names, dates of birth, record numbers or other details that identify a person.",
+    ),
+  pmid: z
+    .string()
+    .trim()
+    .min(1, "The pmid is empty.")
+    .optional()
+    .describe("A PubMed id: only registrations that list it; type BACKGROUND means merely cited."),
+  status: z.array(z.enum(TRIAL_STATUSES)).optional().describe("Keep only these overall statuses."),
+  hasResults: z.boolean().optional().describe("true: only records with results posted on the registry; false: only those without."),
+  type: z.enum(TRIAL_TYPES).optional().describe("Keep only this study type."),
+  startDate: z
+    .object({ from: isoDate.optional(), to: isoDate.optional() })
+    .strict()
+    .optional()
+    .describe("Study start date range: YYYY-MM-DD, YYYY-MM or YYYY; from or to alone leaves the other end open."),
+  sort: z
+    .enum(["relevance", "date"])
+    .optional()
+    .describe('"relevance" (default), or "date": the most recently first-posted registration first.'),
+  maxResults: z.number().int().min(1).max(50).optional().describe("Records per page. Default 10, max 50."),
+  pageToken: z
+    .string()
+    .trim()
+    .min(1, "The pageToken is empty.")
+    .optional()
+    .describe("A result's nextPageToken, with the other arguments unchanged, for its next page. total comes with the first page only."),
+};
+
+/** Registers trials_search, which searches ClinicalTrials.gov's registrations. */
+function registerTrialSearchTool(server: McpServer, deps: ToolDeps): void {
+  server.registerTool(
+    "trials_search",
+    {
+      title: "Search trial registrations (ClinicalTrials.gov)",
+      description:
+        "Search ClinicalTrials.gov registrations: status, design, enrollment, dates, primary outcomes and linked PubMed " +
+        "ids. Use it for ongoing, unpublished or stopped studies, or to compare a paper's outcomes with the registered " +
+        "ones. " +
+        REGISTRATION_CAVEATS +
+        "ClinicalTrials.gov only, not other registries: no hit does not mean no trial. Give query, pmid or both; " +
+        "trials_fetch has arms, eligibility and all outcomes.",
+      // Strict, like the literature tools: a misnamed key errors instead of being stripped.
+      inputSchema: z.object(trialsSearchShape).strict(),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    (args) => toolResult(() => budgeted(deps, () => searchTrials(args, deps.trials))),
+  );
+}
+
+const trialsFetchShape = {
+  ids: z
+    .array(z.string().trim().min(1, "An id can't be empty."))
+    .min(1)
+    .max(10)
+    .describe(
+      // Records differ widely in size: NCT07984756 prints at about 1,000 characters, NCT05412004 at 8,200 and NCT04173273,
+      // with 68 secondary outcomes, at 25,900 (2026-12-23).
+      "NCT ids (NCT and 8 digits), from trials_search or an article. A record with many outcomes runs to tens of " +
+        "thousands of characters, so ask only for those you need.",
+    ),
+};
+
+/** Registers trials_fetch, which returns whole registrations for given NCT ids. */
+function registerTrialFetchTool(server: McpServer, deps: ToolDeps): void {
+  server.registerTool(
+    "trials_fetch",
+    {
+      title: "Fetch trial registrations (ClinicalTrials.gov)",
+      description:
+        "Fetch ClinicalTrials.gov registrations by NCT id: summary, arms, primary, secondary and other outcomes, " +
+        "eligibility, sponsor, dates and references. " +
+        REGISTRATION_CAVEATS +
+        "Ids of other registries are not looked up. Ids without a record are listed in missing.",
+      inputSchema: z.object(trialsFetchShape).strict(),
+      annotations: READ_ONLY_ANNOTATIONS,
+    },
+    (args) => toolResult(() => budgeted(deps, () => fetchTrials(args, deps.trials))),
   );
 }

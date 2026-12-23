@@ -8,11 +8,11 @@ This benchmark measures whether the **med-research-mcp** server helps a model an
 | --- | --- | --- |
 | `closed-book` | A | none |
 | `web-search` | B | `web_search` (Brave) and `web_fetch`, which opens a page and returns HTML or PDF as text (about 20,000 characters, 2 MB cap) |
-| `mcp` (default) | C | the real server's `literature_search`, `literature_fetch`, `literature_fulltext`, run in-process over an MCP in-memory transport |
+| `mcp` (default) | C | the real server's `literature_search`, `literature_fetch`, `literature_fulltext`, `trials_search` and `trials_fetch`, run in-process over an MCP in-memory transport |
 | `mcp-skill` | D | the same, plus the shipped [`med-research` skill](../skills/med-research/SKILL.md) appended to the system prompt. Always injecting it is the skill-loaded best case: Claude Code loads a skill only when its description matches |
-| `pubmed` | E | `pubmed_search` and `pubmed_fetch`: PubMed's records as PubMed serves them (publication types and MeSH included), in PubMed's order, with date range, sort and paging. Without the server's study-type, design-tier and flag labels, design sorting and filtering, other databases and full text. It shows what the server adds over raw PubMed access |
+| `pubmed` | E | `pubmed_search` and `pubmed_fetch`: PubMed's records as PubMed serves them (publication types and MeSH included), in PubMed's order, with date range, sort and paging. Without the server's study-type, design-tier and flag labels, design sorting and filtering, other databases, full text and trial registrations. It shows what the server adds over raw PubMed access |
 
-The system prompt is the same in every condition except D. `--with-baselines` adds A, B and E to C; D is selected with `--conditions`.
+The system prompt is the same in every condition except D. `--with-baselines` adds A, B and E to C; D is selected with `--conditions`. The published [results](#results) are for server 0.7.0, which had only the three literature tools, so conditions C and D had no trial tools in them.
 
 ## What is reported
 

@@ -31,7 +31,7 @@ function fakeClient(summary: Article | null = ARTICLE): NcbiClient {
   return {
     tool: "med-research-mcp",
     esummary: async (pmids: string[]) => new Map(summary ? [[pmids[0]!, summary]] : []),
-    efetch: async (pmids: string[]) => new Map([[pmids[0]!, { publicationTypes: [], meshHeadings: [], corrections: [] }]]),
+    efetch: async (pmids: string[]) => new Map([[pmids[0]!, { publicationTypes: [], meshHeadings: [], corrections: [], registrations: [] }]]),
   } as unknown as NcbiClient;
 }
 

@@ -3,7 +3,7 @@
  * the existing NcbiClient pipeline).
  *
  * These databases return full metadata straight from their search endpoint, so
- * an adapter's `search` parses complete `NcbiArticle`s and stashes them in a
+ * an adapter's `search` parses complete `Article`s and stashes them in a
  * small per-instance memo. Because the registry holds one long-lived adapter
  * instance per database, the subsequent `fetch(ids)` in the dispatch layer is a
  * memo hit — no second network round-trip. `fetch` also writes through to the

@@ -1,7 +1,8 @@
 # Hosting med-research-mcp over HTTP
 
-`src/http/index.ts` serves the same three tools as the stdio server
-(`literature_search`, `literature_fetch`, `literature_fulltext`) over the MCP
+`src/http/index.ts` serves the same five tools as the stdio server
+(`literature_search`, `literature_fetch`, `literature_fulltext`, `trials_search`,
+`trials_fetch`) over the MCP
 [Streamable HTTP transport](https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http),
 as one long-running Node process meant to sit behind a TLS reverse proxy.
 
@@ -9,8 +10,9 @@ The transport is **stateless**: no sessions, no SSE. Every `POST /mcp` gets a
 fresh transport and a fresh `McpServer`, answers with a single
 `application/json` body (`enableJsonResponse`, so proxies and CDNs never
 buffer a stream), and is torn down with the response. What is shared between
-requests — built once at startup — is the cache and the `NcbiClient` rate
-limiter, so all requests together respect NCBI's limit.
+requests — built once at startup — is the cache and the rate limiters of the
+`NcbiClient` and the `ClinicalTrialsClient`, so all requests together stay
+within them.
 
 There is no public instance; this page is for running your own. A shared
 instance is convenient for a team, but it has no institutional proxy (see
@@ -32,10 +34,11 @@ The hosted endpoint is designed to know as little as possible:
   cache ([below](#persistent-cache-sqlite)); it holds public article records
   keyed by ID, never query text or client IPs, but the set of cached IDs does
   show which articles have been looked up. Leave it off on an instance where
-  that matters.
+  that matters. Trial registrations are not cached.
 - **Queries leave the server.** Answering a tool call means sending its query
-  or ids to the databases: NCBI, EMBL-EBI (Europe PMC), ChinaRxiv, and for full
-  texts Unpaywall, doi.org and publishers; requests to NCBI, ChinaRxiv and
+  or ids to the databases: NCBI, EMBL-EBI (Europe PMC), ChinaRxiv, for trial
+  registrations ClinicalTrials.gov, and for full texts Unpaywall, doi.org and
+  publishers; requests to NCBI, ChinaRxiv and
   Unpaywall carry the operator's contact email if one is set, and those to NCBI
   and Unpaywall otherwise the project's. `MED_RESEARCH_UNPAYWALL=0` keeps DOIs
   from Unpaywall, at the cost of the open-access copies only it knows.
@@ -54,8 +57,8 @@ fill in the brackets and check it with your data-protection contact.
 
 > **Who is responsible:** [operator name, address, email].
 >
-> **What this server receives:** your tool calls (search text, article ids,
-> DOIs) and your IP address.
+> **What this server receives:** your tool calls (search text, article and
+> trial registration ids, DOIs) and your IP address.
 >
 > **Why, and on what basis:** to answer your requests, and to protect the
 > service from abuse by rate-limiting per IP address (legitimate interest,
@@ -69,7 +72,8 @@ fill in the brackets and check it with your data-protection contact.
 >
 > **Who else receives your queries:** to answer a call, the server sends its
 > query or ids, from the server's IP address, to NCBI/NLM (USA; PubMed),
-> EMBL-EBI (UK; Europe PMC) and ChinaRxiv (chinarxiv.org), and for full texts
+> EMBL-EBI (UK; Europe PMC) and ChinaRxiv (chinarxiv.org), for trial
+> registrations to ClinicalTrials.gov (NLM, USA), and for full texts
 > to Unpaywall/OpenAlex (USA) [drop if `MED_RESEARCH_UNPAYWALL=0`], the doi.org
 > resolver and the publisher or repository sites it points to. [With
 > `NCBI_EMAIL` set:] Requests to NCBI, ChinaRxiv and Unpaywall include our
@@ -263,10 +267,10 @@ translations.
   server answers **503** with `Retry-After: 5`.
 - **Body cap.** Bodies over `MED_RESEARCH_HTTP_MAX_BODY_BYTES` (default 1 MB)
   get **413**; non-`application/json` POSTs get **415**.
-- **Call budget.** A `literature_search` or `literature_fetch` call's database
-  requests must finish within 30 seconds, retries and waiting in the NCBI queue
-  included, so the call answers before a gateway in front of the server gives up
-  (nginx's `proxy_read_timeout`, for one, defaults to 60 s). A database that runs
+- **Call budget.** A `literature_search`, `literature_fetch`, `trials_search` or
+  `trials_fetch` call's database requests must finish within 30 seconds, retries
+  and waiting in a client's queue included, so the call answers before a gateway
+  in front of the server gives up (nginx's `proxy_read_timeout`, for one, defaults to 60 s). A database that runs
   out of time becomes a warning, or, when no database answered, the error
   `TIMEOUT`. A search that finds nothing for 2–5 plain words also probes each
   word (up to one more request per word and database, see
@@ -277,6 +281,11 @@ translations.
   so for all the users of an instance together.
   `literature_fulltext` has no budget: its pages are fetched with their own
   timeout, and its fallback needs the abstract. The stdio server sets none.
+- **ClinicalTrials.gov.** The instance sends its requests one at a time, at
+  least 1.2 s apart, for all its users together. No official limit was found;
+  third-party pages say about 50 requests a minute per IP (2026-12-23). A trial
+  call that waits in that queue until less than 2 s of its 30 are left fails
+  with `TIMEOUT`.
 
 ## Operations
 

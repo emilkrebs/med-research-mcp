@@ -24,13 +24,16 @@
 import { jsonSchema, tool, type ToolSet } from "ai";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { createServer, LRUBackend, NcbiClient } from "../core.js";
+import { ClinicalTrialsClient, createServer, LRUBackend, NcbiClient } from "../core.js";
 
 /**
  * One NcbiClient (= one rate limiter) for every MCP server in the process. The
  * scorer's Verifier should use it too, so scoring and agent runs share the budget.
  */
 export const sharedNcbi = new NcbiClient();
+
+/** One ClinicalTrials.gov client for the same reason: it holds no data, only the pacing of its requests. */
+const sharedTrials = new ClinicalTrialsClient();
 
 /** Flatten an MCP tool result's content blocks into the text the model sees. */
 function contentToText(content: unknown): string {
@@ -47,7 +50,7 @@ function contentToText(content: unknown): string {
  * Call `close()` when the run finishes.
  */
 export async function mcpTools(): Promise<{ tools: ToolSet; close: () => Promise<void> }> {
-  const server = createServer({ cache: new LRUBackend(), ncbi: sharedNcbi });
+  const server = createServer({ cache: new LRUBackend(), ncbi: sharedNcbi, trials: sharedTrials });
   const client = new Client({ name: "med-research-benchmark", version: "0.0.0" });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);

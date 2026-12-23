@@ -19,13 +19,19 @@ export interface EfetchData {
   publicationTypes: string[];
   meshHeadings: string[];
   corrections: Correction[];
+  registrations: Registrations;
 }
+
+type Registrations = NonNullable<Article["registrations"]>;
 
 const parser = new XMLParser({
   ignoreAttributes: false,
   attributeNamePrefix: "@_",
   textNodeName: "#text",
   trimValues: true,
+  // Every value stays the string PubMed wrote: read as a number, a registry's number of digits alone would lose its
+  // leading zeros.
+  parseTagValue: false,
   // Raw inner XML, entities undecoded: see extractAbstract.
   stopNodes: ["*.AbstractText"],
 });
@@ -54,6 +60,7 @@ export function parseEfetch(xml: string): Map<string, EfetchData> {
       publicationTypes: extractPubTypes(articleNode.PublicationTypeList),
       meshHeadings: extractMesh(citation.MeshHeadingList),
       corrections: extractCorrections(citation.CommentsCorrectionsList),
+      registrations: extractRegistrations(articleNode.DataBankList),
     });
   }
   return out;
@@ -105,6 +112,55 @@ function extractMesh(mhl: unknown): string[] {
     .filter(Boolean);
 }
 
+/**
+ * The trial registries among the names a DataBankList can give, as NLM spells them: the first table of
+ * https://www.nlm.nih.gov/bsd/medline_databank_source.html (read 2026-12-23). The page's second table (GENBANK, GEO,
+ * Dryad and so on) is of molecular and data repositories, whose accession numbers are no registrations.
+ */
+const TRIAL_REGISTRIES = [
+  "ANZCTR",
+  "ChiCTR",
+  "CRiS",
+  "ClinicalTrials.gov",
+  "CTRI",
+  "DRKS",
+  "EudraCT",
+  "IRCT",
+  "ISRCTN",
+  "JapicCTI",
+  "JMACCT",
+  "JPRN",
+  "NTR",
+  "PACTR",
+  "ReBec",
+  "REPEC",
+  "RPCEC",
+  "SLCTR",
+  "TCTR",
+  "UMIN CTR",
+];
+/** The registries by their name in lower case. */
+const REGISTRY_NAMES: ReadonlyMap<string, string> = new Map(TRIAL_REGISTRIES.map((name) => [name.toLowerCase(), name]));
+
+/**
+ * The trial registry numbers of a DataBankList, each once: `DataBank` elements with a `DataBankName` and an
+ * `AccessionNumberList` of `AccessionNumber`s (PMIDs 38912654 and 40774158 have one, 35267907 doesn't, checked
+ * 2026-12-23). Names are compared without case.
+ */
+function extractRegistrations(dbl: unknown): Registrations {
+  if (!dbl || typeof dbl !== "object") return [];
+  const found = new Map<string, Registrations[number]>();
+  for (const node of toArray((dbl as Record<string, unknown>).DataBank)) {
+    if (!node || typeof node !== "object") continue;
+    const bank = node as Record<string, unknown>;
+    const registry = REGISTRY_NAMES.get(nodeText(bank.DataBankName).toLowerCase());
+    if (!registry) continue;
+    const list = bank.AccessionNumberList as { AccessionNumber?: unknown } | undefined;
+    for (const id of toArray(list?.AccessionNumber).map(nodeText).filter(Boolean)) found.set(`${registry}:${id}`, { registry, id });
+  }
+  return [...found.values()];
+}
+
 const CORRECTION_SET: ReadonlySet<string> = new Set(CORRECTION_TYPES);
 
 /**
@@ -127,8 +183,8 @@ function extractCorrections(ccl: unknown): Correction[] {
 }
 
 /**
- * Copy efetch's publication types, MeSH and correction links onto a summary.
- * efetch is the only source of MeSH, and its publication types and correction links are
+ * Copy efetch's publication types, MeSH, correction links and trial registrations onto a summary.
+ * efetch is the only one read for MeSH and registrations, and its publication types and correction links are
  * at least as fresh as a cached summary's or esummary's (see LINK_TYPES in ../adapters/corrections.ts), so
  * they replace older ones (a later RetractionIn must not be hidden behind an earlier ErratumIn).
  */
@@ -138,4 +194,6 @@ export function applyEfetch(article: Article, data: EfetchData): void {
   else delete article.meshHeadings;
   if (data.corrections.length > 0) article.corrections = data.corrections;
   else delete article.corrections;
+  if (data.registrations.length > 0) article.registrations = data.registrations;
+  else delete article.registrations;
 }

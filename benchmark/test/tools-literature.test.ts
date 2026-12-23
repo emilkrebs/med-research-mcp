@@ -5,7 +5,7 @@ import { createServer, LRUBackend } from "../lib/core.js";
 import { mcpTools } from "../lib/tools/literature.js";
 
 describe("mcpTools", () => {
-  it("exposes the server's 3 tools with identical descriptions", async () => {
+  it("exposes every tool the server lists, with identical descriptions", async () => {
     const server = createServer({ cache: new LRUBackend() });
     const client = new Client({ name: "t", version: "0" });
     const [ct, st] = InMemoryTransport.createLinkedPair();
@@ -15,7 +15,7 @@ describe("mcpTools", () => {
 
     const { tools, close } = await mcpTools();
     try {
-      expect(Object.keys(tools).sort()).toEqual(["literature_fetch", "literature_fulltext", "literature_search"]);
+      expect(Object.keys(tools).sort()).toEqual(["literature_fetch", "literature_fulltext", "literature_search", "trials_fetch", "trials_search"]);
       for (const t of listed) expect(tools[t.name]?.description).toBe(t.description);
     } finally {
       await close();

@@ -67,7 +67,7 @@ function recordingHttp(payload: unknown): { http: AdapterHttp; urls: string[] } 
 }
 
 describe("parseEuropePmc", () => {
-  it("maps core results into NcbiArticle with database/url/language", () => {
+  it("maps core results into Article with database/url/language", () => {
     const { count, articles } = parseEuropePmc(RESPONSE);
     expect(count).toBe(2);
     expect(articles).toHaveLength(2);

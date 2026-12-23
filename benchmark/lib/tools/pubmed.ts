@@ -18,7 +18,7 @@
 import { tool, type ToolSet } from "ai";
 import { z } from "zod";
 import { fetchPubMed, LRUBackend, searchPubMed } from "../core.js";
-import type { GradedArticle, NcbiArticle, NcbiClient } from "../core.js";
+import type { Article, GradedArticle, NcbiClient } from "../core.js";
 import { sharedNcbi } from "./literature.js";
 
 export interface PubmedToolDeps {
@@ -33,7 +33,7 @@ export interface PubmedToolDeps {
  * record's id under `id`; the baseline's records are PubMed's only, so the id is always a PMID, and the tools have always
  * printed it as `pmid`, which the stored runs of this condition hold.
  */
-function printed<A extends NcbiArticle>(article: A): { pmid: string } & Omit<A, "id"> {
+function printed<A extends Article>(article: A): { pmid: string } & Omit<A, "id"> {
   const { id, ...record } = article;
   return { pmid: id, ...record };
 }

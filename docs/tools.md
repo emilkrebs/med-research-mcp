@@ -1,14 +1,16 @@
 # Tool reference
 
-The three MCP tools, their parameters and what they return. For how they work inside, see [how-it-works.md](how-it-works.md); for installation, the [README](../README.md).
+The five MCP tools, their parameters and what they return. For how they work inside, see [how-it-works.md](how-it-works.md); for installation, the [README](../README.md).
 
 | Tool | What it does |
 | --- | --- |
 | [`literature_search`](#literature_search) | Searches one or more databases, merges and de-duplicates the results, and labels each with its study design. No LLM calls. |
 | [`literature_fetch`](#literature_fetch) | Returns full metadata, the whole abstract and the design labels for specific ids. |
 | [`literature_fulltext`](#literature_fulltext) | Returns an article's full text as markdown, found through its id or DOI; ChinaXiv and RussiaRxiv texts come as machine translations. Its warning opens with a retraction, notice or expression of concern when the record has one. |
+| [`trials_search`](#trials_search) | Searches ClinicalTrials.gov's trial registrations: status, design, enrollment, dates, primary outcomes and linked PubMed ids. |
+| [`trials_fetch`](#trials_fetch) | Returns registrations by NCT id, with summary, arms, eligibility and all outcomes. |
 
-Typical workflow: start with `literature_search`, read promising papers with `literature_fetch`, and use `literature_fulltext` when the abstract isn't enough (methods, dosage, sample sizes). All three are read-only, and refuse a parameter they don't know, so a misnamed one (`databases`, `DOI`) can't be dropped unnoticed.
+Typical workflow: start with `literature_search`, read promising papers with `literature_fetch`, and use `literature_fulltext` when the abstract isn't enough (methods, dosage, sample sizes). The two `trials_*` tools read trial registrations, which say what a study planned and where it stands: they are not evidence of an effect and never appear in a literature search. All five are read-only, and refuse a parameter they don't know, so a misnamed one (`databases`, `DOI`) can't be dropped unnoticed.
 
 ## `literature_search`
 
@@ -27,7 +29,7 @@ Typical workflow: start with `literature_search`, read promising papers with `li
 
 Returns `{ articles, total, totalByDatabase?, query, databases, filters?, page, maxResults, nextPage?, warnings? }`:
 
-- **`articles`**: one record per paper, sorted by design tier (or by date). Each has `id` as its first key: the database's own id, which `literature_fetch` and `literature_fulltext` take. When it is a PMID (all digits: PubMed records, and MEDLINE records on Europe PMC), `pmid` follows it with the same value, and the record is cited as a PMID; any other id (`PPR…`, `PMC…`, `CBA:…`, `chinaxiv-…`, `ru-…`) is cited by `id` with the database, or by `doi` or `url`. (The library's `Article` keeps the id in `id` and has no `pmid`: the tools add `pmid` for a PMID, and `isPmidRecord` tells those records in the library, see [library.md](library.md).) Then `title`, `abstract` (with `abstractTruncated: true` when it is cut, see [Result size](#result-size)), `authors`, `journal`, `pubDate`, `epubDate` (when there is one, see [Dates](#dates)), `doi`, `publicationTypes` (NLM's names, as PubMed lists them), `articleTypes` (only on Europe PMC records that have any: the publisher's own article types, such as `research-article`, `review-article` or `case-report`, which Europe PMC lists among the NLM ones; they are kept apart so that `publicationTypes` compares with PubMed's, and the grader reads both), `corrections` (links to a retraction, expression of concern, erratum, newer version or, for a published article, its preprint: see [Preprints and their published versions](#preprints-and-their-published-versions)), and for non-PubMed records `database`, `url` and `language`. ChinaXiv and RussiaRxiv records add `originalUrl`, the record they were translated from; ChinaRxiv returns their authors as one string, which is split into names and cleaned of affiliation markers and repeats, a comma-separated list only where no comma can be part of one name. Every record carries the [study design labels](#study-design-labels): `studyType`, `designTier` and, when any apply, `flags`. MeSH headings are left out to keep results compact; `literature_fetch` returns them.
+- **`articles`**: one record per paper, sorted by design tier (or by date). Each has `id` as its first key: the database's own id, which `literature_fetch` and `literature_fulltext` take. When it is a PMID (all digits: PubMed records, and MEDLINE records on Europe PMC), `pmid` follows it with the same value, and the record is cited as a PMID; any other id (`PPR…`, `PMC…`, `CBA:…`, `chinaxiv-…`, `ru-…`) is cited by `id` with the database, or by `doi` or `url`. (The library's `Article` keeps the id in `id` and has no `pmid`: the tools add `pmid` for a PMID, and `isPmidRecord` tells those records in the library, see [library.md](library.md).) Then `title`, `abstract` (with `abstractTruncated: true` when it is cut, see [Result size](#result-size)), `authors`, `journal`, `pubDate`, `epubDate` (when there is one, see [Dates](#dates)), `doi`, `publicationTypes` (NLM's names, as PubMed lists them), `articleTypes` (only on Europe PMC records that have any: the publisher's own article types, such as `research-article`, `review-article` or `case-report`, which Europe PMC lists among the NLM ones; they are kept apart so that `publicationTypes` compares with PubMed's, and the grader reads both), `corrections` (links to a retraction, expression of concern, erratum, newer version or, for a published article, its preprint: see [Preprints and their published versions](#preprints-and-their-published-versions)), `registrations` (on records PubMed lists trial registry numbers for: see [Trial registry numbers](#trial-registry-numbers)), and for non-PubMed records `database`, `url` and `language`. ChinaXiv and RussiaRxiv records add `originalUrl`, the record they were translated from; ChinaRxiv returns their authors as one string, which is split into names and cleaned of affiliation markers and repeats, a comma-separated list only where no comma can be part of one name. Every record carries the [study design labels](#study-design-labels): `studyType`, `designTier` and, when any apply, `flags`. MeSH headings are left out to keep results compact; `literature_fetch` returns them.
 - **`total`**: the hit counts each database reported, summed, before paging and de-duplication. With a design filter, these count the records the narrowed query matched. A record held by two databases counts twice, so `total` can exceed what the pages hold.
 - **`totalByDatabase`**: `{ id: count }`, each database's own count. Only when more than one database was searched; a database that failed is left out, since its 0 would read as a count.
 - **`databases`**: the ids searched, in order, including one that failed (a warning says so) and leaving out one a design filter skipped. `[]` when nothing was searched.
@@ -40,6 +42,12 @@ Returns `{ articles, total, totalByDatabase?, query, databases, filters?, page, 
 PubMed ranks results by relevance differently from one identical request to the next (five identical searches returned five different top-20 lists, 2026-10-20). So that a repeated search returns the same papers, the server reuses a PubMed search's results for an hour.
 
 Titles and abstracts are plain text. PubMed's and Europe PMC's markup (HTML, JATS, MathML) is removed: italics and bold keep their text, character references are decoded (`&#xb1;` → `±`, `&copy;` → `©`), a superscript of digits and signs becomes superscript characters (`10⁻³`, `kg⁻¹`, `³¹P`), subscripts become plain text (`HbA1c`), and the sections of a structured abstract start lines as `LABEL: text`.
+
+### Trial registry numbers
+
+An article carries `registrations`, `[{ registry, id }]`, when PubMed's record lists trial registry numbers (the `DataBankList` of its `efetch` XML). `registry` is one of the trial registries of [NLM's list](https://www.nlm.nih.gov/bsd/medline_databank_source.html), spelled as there (`ClinicalTrials.gov`, `ISRCTN`, `EudraCT`, …); the data repositories that the same list can hold (GenBank, GEO, …) are left out. `id` is the number as PubMed writes it. The `id` of a `ClinicalTrials.gov` entry is what [`trials_fetch`](#trials_fetch) takes; the numbers of other registries can't be looked up with these tools.
+
+The field comes with `pubmed` records, and passes to the copy that is kept when a search merges PubMed's record with another database's copy of the same paper. Europe PMC's records have no such field (at most the abstract's text names a number), and neither have ChinaXiv's and RussiaRxiv's. A PubMed record returned without its abstract because `efetch` failed has none either. So an absent field doesn't say that no trial was registered.
 
 ### Result size
 
@@ -176,7 +184,7 @@ The probes cost requests and time. Each is a search without one word, for the co
 | `ids` | `string[]` | yes | 1–50 database-specific ids, as `literature_search` returns them in `id`: PMIDs for `pubmed`; for `europepmc`, PMIDs, PMCIDs (the record comes back under its PMID) or prefixed ids for records outside PubMed, e.g. `CBA:644599` (Chinese Biological Abstracts) or `PPR…` preprints; for `chinaxiv` and `russiarxiv`, the ids `literature_search` returned. Each id is trimmed and must not be empty (an empty one is refused with a validation error). For `pubmed` and `europepmc` a PMID may also come as `PMID:9500320` or `MED:9500320`, or with leading zeros (`00009500320`), and is read as `9500320`. |
 | `database` | `string` | yes | The database the ids belong to: `pubmed`, `europepmc`, `chinaxiv` or `russiarxiv`. Any other value is refused. |
 
-Returns `{ articles, missing, warnings? }`: the records in the order requested, with `id` and `pmid` as in search results (see [`articles`](#literature_search)) and graded like them ([`studyType`, `designTier` and `flags`](#study-design-labels)), with the whole abstract, publication types, MeSH headings and retraction/correction links (`pubmed` and `europepmc`; ChinaRxiv has none). ChinaXiv and RussiaRxiv records are complete here, without the `abstractTruncated` mark; search results cut their abstracts at 500 characters. An id given twice, or spelled two ways (`9500320` and `PMID:9500320`), is fetched once and its record returned once, at the position of its first id. `missing` lists ids that couldn't be fetched, as they were sent (trimmed), so they can be matched up.
+Returns `{ articles, missing, warnings? }`: the records in the order requested, with `id` and `pmid` as in search results (see [`articles`](#literature_search)) and graded like them ([`studyType`, `designTier` and `flags`](#study-design-labels)), with the whole abstract, publication types, MeSH headings and retraction/correction links (`pubmed` and `europepmc`; ChinaRxiv has none) and, from `pubmed`, [`registrations`](#trial-registry-numbers). ChinaXiv and RussiaRxiv records are complete here, without the `abstractTruncated` mark; search results cut their abstracts at 500 characters. An id given twice, or spelled two ways (`9500320` and `PMID:9500320`), is fetched once and its record returned once, at the position of its first id. `missing` lists ids that couldn't be fetched, as they were sent (trimmed), so they can be matched up.
 
 ## `literature_fulltext`
 
@@ -206,6 +214,57 @@ A ChinaXiv or RussiaRxiv id gets its text from [ChinaRxiv](#databases), a third-
 Copies that Unpaywall locates on PubMed Central or Europe PMC (articles and preprints) are fetched through Europe PMC's full-text API too, whose terms allow automated retrieval, instead of from those websites, whose terms don't. Pages are fetched only from public addresses: the tool refuses URLs and redirects that lead to loopback, private or link-local networks (such as cloud metadata endpoints), and bodies over 30 MB. When a refusal may be a fake-IP DNS proxy on the user's machine, the warning says how to allow it (`MED_RESEARCH_FULLTEXT_ALLOW_PRIVATE=1`, never on a shared server). Open-access texts (Europe PMC, Unpaywall) are cached for 30 days, under the source each was fetched from (the PMCID for Europe PMC's, the DOI for Unpaywall's) and never under the `id` given, and with the DOI they belong to, which is the `doi` of the result; texts from the proxy, direct or ChinaRxiv routes aren't cached at all. See [how-it-works.md](how-it-works.md#literature_fulltext).
 
 **The proxy and direct routes can return licensed content.** The proxy route uses your institution's subscriptions, and so does the direct route (`https://doi.org/<DOI>`) when the machine is on a network with IP-based access. For subscription content, publisher terms often forbid use with AI tools unless your licence expressly allows it (Elsevier, for example: "You may not use Content from the Services in combination with an artificial intelligence tool … except as otherwise expressly permitted"), and they forbid systematic downloading. Configure the proxy only if your institution's licences permit this use, and don't let an agent fetch papers in bulk. The proxy works only if it lets the machine in without a login (on the campus network or VPN): the server sends no browser cookies.
+
+## `trials_search`
+
+Searches the registrations of [ClinicalTrials.gov](https://clinicaltrials.gov) through its [API](https://clinicaltrials.gov/api/oas/v2). A registration says what a study planned and where it stands. It is not evidence of an effect: it has no `studyType`, `designTier` or `flags`, and never appears in `literature_search` ([why](how-it-works.md#trial-registrations)). At least one of `query` and `pmid` is required.
+
+| Parameter | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `query` | `string` | one of `query`, `pmid` | Words, all required (ANDed): a condition, intervention, acronym or sponsor. Upper-case `OR` and `NOT`, parentheses, quotes and `AREA[Field]` expressions are ClinicalTrials.gov's and pass through; a lower-case `or` is a word. PubMed field tags (`[tiab]`, `[mesh]`, …) are refused with `INVALID_INPUT` before anything is sent. Quote a name with brackets (`"[18F]FDG"`). The query is sent to ClinicalTrials.gov, so put nothing in it that identifies a person. |
+| `pmid` | `string` | one of `query`, `pmid` | A PubMed id (`12345678`, `PMID:12345678`): only the registrations that list it among their references. A registration can list a paper as background only, so a hit need not be the trial the paper reports: `publications` gives the paper's type, `BACKGROUND` when the record only cites it. Or start from the paper's [`registrations`](#trial-registry-numbers). A PMID put into `query` is searched as a word and finds nothing. |
+| `status` | `string[]` | no | Keep only these overall statuses: `ACTIVE_NOT_RECRUITING`, `COMPLETED`, `ENROLLING_BY_INVITATION`, `NOT_YET_RECRUITING`, `RECRUITING`, `SUSPENDED`, `TERMINATED`, `WITHDRAWN`, `AVAILABLE`, `NO_LONGER_AVAILABLE`, `TEMPORARILY_NOT_AVAILABLE`, `APPROVED_FOR_MARKETING`, `WITHHELD`, `UNKNOWN`. Over MCP, spell them as here. |
+| `hasResults` | `boolean` | no | `true`: only records with results posted on the registry; `false`: only those without. |
+| `type` | `string` | no | `INTERVENTIONAL`, `OBSERVATIONAL` or `EXPANDED_ACCESS`. |
+| `startDate` | `{ from?, to? }` | no | The study's start date: `YYYY-MM-DD`, `YYYY-MM` or `YYYY` (a year or month covers all of it). `from` or `to` alone leaves the other end open. A registration that gives only a month counts as the first of that month. |
+| `sort` | `"relevance" \| "date"` | no | `"relevance"` (default), or `"date"`: the most recently first-posted registration first. |
+| `maxResults` | `number` | no | Records per page, `1`–`50`. Default `10`. |
+| `pageToken` | `string` | no | The previous result's `nextPageToken`, with the other arguments unchanged, for the next page. |
+
+ClinicalTrials.gov ignores every filter for a `query` of nothing but NCT ids, so `pmid`, `status`, `hasResults`, `type` or `startDate` beside such a query is `INVALID_INPUT`. For known ids, use `trials_fetch`.
+
+Returns `{ trials, total?, query?, nextPageToken?, source, dataDate?, warnings? }`:
+
+- **`trials`**: each record has `id` (the NCT id), `title`, `url`, `status` and `hasResults`, and what it holds of `acronym`, `whyStopped`, `type`, `phases`, `allocation`, `masking`, `enrollment` (`{ count, type? }`, `type` being `ACTUAL` or `ESTIMATED`), `conditions`, `interventions` (`"Drug: …"`), `sponsor` (`{ name, class? }`), `firstSubmitted`, `startDate`, `primaryCompletionDate`, `completionDate`, `resultsPosted`, `lastUpdated`, `primaryOutcomes` (`measure`, `timeFrame`; no description), `publications` (`pmid`, `type`: only the `RESULT` and `DERIVED` references that have a PMID, and the paper searched for by `pmid`, of any type) and `dataDate`. Dates are as registered, `YYYY-MM-DD` or `YYYY-MM`.
+- **`total`**: the number of matching records. ClinicalTrials.gov counts for a search's first page only, so a later page has none.
+- **`nextPageToken`**: pass it as `pageToken` to read on. Absent on the last page.
+- **`source`** is `"ClinicalTrials.gov"`, and **`dataDate`** the date it processed the data.
+- **`warnings`**: a first page without a record says why that need not mean there is no trial, and for a `query` that looks like a PMID, to pass it as `pmid`.
+
+## `trials_fetch`
+
+| Parameter | Type | Required | Notes |
+| --- | --- | --- | --- |
+| `ids` | `string[]` | yes | 1–10 NCT ids (`NCT` and 8 digits), in any case, spaces around them ignored; a repeated id is fetched once. Anything else, such as another registry's number, is `INVALID_INPUT` naming it. |
+
+Returns `{ trials, missing, source, warnings? }`, the records in the order asked for. Each has what `trials_search` returns, and:
+
+- `officialTitle`, `summary`, `otherIds` (the sponsor's own id and the ids of other registries and funders);
+- `arms` (`label`, `type`, `description`, `interventions`);
+- `primaryOutcomes` with their `description`; `secondaryOutcomes` and `otherOutcomes` with `measure` and `timeFrame` only;
+- `eligibility` (`criteria`, `sex`, `minimumAge`, `maximumAge`, `healthyVolunteers`);
+- `publications`: every reference with its `type`, and its `citation` only where it has no PMID.
+
+`missing` lists the ids ClinicalTrials.gov has no record of, in upper case. An id that is an alias of another record returns that record under its own id, with a warning. Records differ widely in size, from about 1,000 characters to tens of thousands (NCT04173273, with 68 secondary outcomes, printed at 25,900 on 2026-12-23), so ask only for those you need.
+
+### What the trial tools don't return
+
+- **Posted results.** `hasResults` and `resultsPosted` say that results are on the record's page (`url`); the results themselves are not read.
+- **Earlier versions.** The API serves only the current version of a record. Outcomes, enrollment and dates may have been changed after the study started; earlier versions are in the record's history on clinicaltrials.gov.
+- **Contacts.** Contacts, officials and locations are never requested. An e-mail address in a registrant's free text is replaced with `[e-mail removed]`; the text is otherwise passed on as written, with the registry's markdown escapes, so it can still name a person or give a phone number.
+- **Other registries.** Only ClinicalTrials.gov is searched and fetched. No hit does not mean that there is no trial.
+
+Nothing is cached, and each call is one request; requests go one at a time, at least 1.2 s apart ([how it works](how-it-works.md#trial-registrations)). Errors are as for the other tools ([below](#errors)): `INVALID_INPUT` also covers a search without `query` and `pmid`, a PubMed field tag, an unknown `status` or `type`, a `pmid` or date that is none, and a search the registry refuses (unbalanced parentheses or quotes, an unknown `AREA` field, a `pageToken` that isn't this search's).
 
 ## Databases
 
@@ -286,7 +345,7 @@ Two cautions. Many of Europe PMC's links are its own matches, not asserted by th
 
 ## Errors
 
-A failing tool returns an `isError` result whose text holds this payload (`UNKNOWN` for unexpected errors). Parameters the schema rejects (an unknown database, an empty query, `maxResults` over 50, a `page` below 1, above 10,000 or not an integer) come back as an `isError` result with the validation message instead. `literature_search` fails only when every database it searched failed, or on input it refuses; `literature_fetch` lists ids it couldn't fetch in `missing`, and fails outright only when a PubMed request fails (unreachable, or rate-limited).
+A failing tool returns an `isError` result whose text holds this payload (`UNKNOWN` for unexpected errors). Parameters the schema rejects (an unknown database, an empty query, `maxResults` over 50, a `page` below 1, above 10,000 or not an integer) come back as an `isError` result with the validation message instead. `literature_search` fails only when every database it searched failed, or on input it refuses; `literature_fetch` lists ids it couldn't fetch in `missing`, and fails outright only when a PubMed request fails (unreachable, or rate-limited). `trials_search` and `trials_fetch` make one request each and fail when it does; `trials_fetch` lists ids without a record in `missing`.
 
 ```ts
 {
@@ -300,11 +359,11 @@ A failing tool returns an `isError` result whose text holds this payload (`UNKNO
 
 | Code | When | What to do |
 | --- | --- | --- |
-| `RATE_LIMIT` | A database kept answering 429 after two retries, or asked for a wait over 5 seconds; the message names it | Wait `retryAfter` seconds. For PubMed, set `NCBI_API_KEY` |
+| `RATE_LIMIT` | A database, or ClinicalTrials.gov, kept answering 429 after two retries, or asked for a wait over 5 seconds; the message names it | Wait `retryAfter` seconds. For PubMed, set `NCBI_API_KEY` |
 | `QUERY_TOO_BROAD` | Library calls only: a PubMed client built with a `broadThreshold` refused a search matching more than that many records (in a multi-database search: a warning). The MCP server sets none: a query over 10,000 records is served, with a warning that names the count | Add `[tiab]` or `[mesh]` terms or `AND` clauses |
 | `PARSE_FAILURE`, `NETWORK_ERROR` | The database was unreachable or answered something unreadable. A server error (HTTP 500, 502, 503, 504), a timeout or a dropped connection has already been retried twice, within 20 seconds | Retry once, then report the database as unreachable |
-| `TIMEOUT` | On the HTTP server, a search or fetch used up its 30 seconds: before a request could be sent, while waiting for an answer, or before a retry. Typically a deep `sort: "date"` page | Retry. A deep search page keeps the work already done, so each retry gets further, and the deepest date pages can take several. If retries stop getting further, ask for an earlier page or narrow the query |
+| `TIMEOUT` | On the HTTP server, a `literature_search`, `literature_fetch` or `trials_*` call used up its 30 seconds: before a request could be sent, while waiting for an answer, or before a retry. Typically a deep `sort: "date"` page | Retry. A deep search page keeps the work already done, so each retry gets further, and the deepest date pages can take several. If retries stop getting further, ask for an earlier page or narrow the query |
 | `NOT_FOUND` | `literature_fulltext` got an id it can't resolve (no such PMID; an id of none of the kinds it looks up, one Europe PMC has no record of, a PMCID or `PPR…` id no route found text for and Europe PMC answers it has no record of, or a ChinaXiv or RussiaRxiv id ChinaRxiv has no record of, without a `doi`), or a DOI doi.org doesn't know and there's no abstract to return | Check the id (a prefixed id keeps its prefix), or pass the `doi` of the search result |
-| `INVALID_INPUT` | A query with no search term (only punctuation, operators or field tags: `()`, a lone `"`, `*`, `NOT`, `[tiab]`), or one PubMed can't read (its "Empty Term" and parser errors); a date that doesn't exist, or `from` after `to`; a `page` starting past the 10,000th record of a search; a full-text `offset` past the end of the text; a `doi` that isn't one (a record's `url`, say) where the id needs one; a full-text `doi` that isn't the DOI of the record of the PMID, PMCID or other id of Europe PMC it was given with; a `language` that is not a two-letter ISO 639-1 code; in library calls also an unknown database, an empty `database` list, an empty query or a `page` below 1 or not a whole number (the MCP schema refuses those itself) | Correct the parameter the message names |
+| `INVALID_INPUT` | A query with no search term (only punctuation, operators or field tags: `()`, a lone `"`, `*`, `NOT`, `[tiab]`), or one PubMed can't read (its "Empty Term" and parser errors); a date that doesn't exist, or `from` after `to`; a `page` starting past the 10,000th record of a search; a full-text `offset` past the end of the text; a `doi` that isn't one (a record's `url`, say) where the id needs one; a full-text `doi` that isn't the DOI of the record of the PMID, PMCID or other id of Europe PMC it was given with; a `language` that is not a two-letter ISO 639-1 code; in library calls also an unknown database, an empty `database` list, an empty query or a `page` below 1 or not a whole number (the MCP schema refuses those itself); for the trial tools, the inputs their [sections](#trials_search) name | Correct the parameter the message names |
 
 In a multi-database search, a database that fails while others answer becomes a warning, `<database> search failed: <message>`, not an error.
