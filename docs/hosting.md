@@ -35,6 +35,11 @@ The hosted endpoint is designed to know as little as possible:
   keyed by ID, never query text or client IPs, but the set of cached IDs does
   show which articles have been looked up. Leave it off on an instance where
   that matters. Trial registrations are not cached.
+- **Recent searches stay in memory.** So that a repeated search or a later page
+  returns the same records, the process holds the query text of recent
+  literature searches, without client IPs and never on disk. It reuses one for
+  about an hour; an entry nobody asks for again can stay until newer searches
+  push it out or the process ends. Trial searches are not held.
 - **Queries leave the server.** Answering a tool call means sending its query
   or ids to the databases: NCBI, EMBL-EBI (Europe PMC), ChinaRxiv, for trial
   registrations ClinicalTrials.gov, and for full texts Unpaywall, doi.org and
@@ -64,11 +69,15 @@ fill in the brackets and check it with your data-protection contact.
 > service from abuse by rate-limiting per IP address (legitimate interest,
 > Art. 6(1)(f) GDPR).
 >
-> **How long:** query text and results are not logged or stored. Request logs
-> hold method, path, status, duration and your IP address shortened to /24
-> (IPv6: /48), kept for [N days]. Your full IP address is held in memory for
-> rate limiting only and dropped about one to two hours after your last
-> request. Cached article records hold no query text or IP addresses.
+> **How long:** query text and results are not logged. The text of recent
+> literature searches is held in memory, without your IP address, so that a
+> repeated search or a later page returns the same records. It is reused for
+> about an hour, is never written to disk, and is gone at the latest when the
+> server restarts. Request logs hold method, path, status, duration and your
+> IP address shortened to /24 (IPv6: /48), kept for [N days]. Your full IP
+> address is held in memory for rate limiting only and dropped about one to
+> two hours after your last request. Cached article records hold no query text
+> or IP addresses.
 >
 > **Who else receives your queries:** to answer a call, the server sends its
 > query or ids, from the server's IP address, to NCBI/NLM (USA; PubMed),

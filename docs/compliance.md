@@ -41,7 +41,7 @@ The server sends no telemetry and has no accounts. A tool call sends data only t
 
 A search that finds nothing sends further requests to the databases it searched: its query again, without one word at a time (2 to 5 plain words), for the count ([how-it-works.md](how-it-works.md#zero-results-probing-the-words)). They go to the same services, carry only words the query already sent, and, for ChinaRxiv, use at most a third of its per-minute allowance. A DOI found at Europe PMC for an id goes on to Unpaywall, the proxy and doi.org exactly as one found for a preprint id.
 
-Every request identifies the software with the User-Agent `med-research-mcp/<version> (https://github.com/emilkrebs/med-research-mcp)`. Results are cached on the machine that runs the server, in memory unless SQLite is chosen; the cache holds article records, not queries, and no trial registrations. On a hosted instance, the operator also receives the requests ([hosting.md](hosting.md#privacy)).
+Every request identifies the software with the User-Agent `med-research-mcp/<version> (https://github.com/emilkrebs/med-research-mcp)`. Results are cached on the machine that runs the server, in memory unless SQLite is chosen; the cache holds article records, not queries, and no trial registrations. The query text of recent literature searches is held in memory only, to answer a repeated search or a later page, and reused for about an hour ([hosting.md](hosting.md#privacy)). On a hosted instance, the operator also receives the requests ([hosting.md](hosting.md#privacy)).
 
 ## Patient data
 
@@ -82,7 +82,7 @@ Full text. `literature_fulltext` reads a ChinaXiv or RussiaRxiv record's transla
 
 ### ClinicalTrials.gov
 
-The terms and conditions were read in the [archived copy of 2 January 2023](https://web.archive.org/web/20230102175854/https://clinicaltrials.gov/ct2/about-site/terms-conditions) ("This page last reviewed in May 2014"). The [current site's page](https://clinicaltrials.gov/about-site/terms-conditions) renders only in a browser and was not read, so what follows may be out of date. The archived terms "apply to all data obtained from ClinicalTrials.gov, independent of format and method of acquisition", and are "in effect as long as the user retains any of the data", so they also bind whoever keeps or passes on a result. "In any publication or distribution of these data, you should" do four things:
+The [terms and conditions](https://clinicaltrials.gov/about-site/terms-conditions) were read on 2026-12-24, in the version dated 2023-01-31. The page renders only in a browser, so its text was read from the site's script. Every passage quoted here is in it, and in the [archived copy of 2 January 2023](https://web.archive.org/web/20230102175854/https://clinicaltrials.gov/ct2/about-site/terms-conditions) ("This page last reviewed in May 2014"). The terms "apply to all data obtained from ClinicalTrials.gov, independent of format and method of acquisition", and are "in effect as long as the user retains any of the data", so they also bind whoever keeps or passes on a result. "In any publication or distribution of these data, you should" do four things:
 
 | Requirement | How it's met |
 | --- | --- |
@@ -101,7 +101,7 @@ The modifications:
 
 The other terms: "You shall not assert any proprietary rights to any portion of the database, or represent the database or any part thereof to anyone as other than a United States Government database" (the project claims none, and the README names it as the U.S. National Library of Medicine's); "You shall not use any email addresses extracted from our database for marketing or other promotional purposes" (they are replaced before anything is returned); and "Some ClinicalTrials.gov data may be subject to the copyright of third parties", and the data "carry an international copyright outside the United States and its Territories or Possessions", so redistributing records is up to the person who does it.
 
-Neither the archived terms nor the [API specification](https://clinicaltrials.gov/api/oas/v2) states a rate limit, and no official figure was found. Third-party pages say about 50 requests a minute per IP (2026-12-23), so a client sends one request at a time, at least 1.2 s apart. Separate processes behind one IP share whatever the limit is.
+Neither the terms nor the [API specification](https://clinicaltrials.gov/api/oas/v2) states a rate limit, and no official figure was found. Third-party pages say about 50 requests a minute per IP (2026-12-23), so a client sends one request at a time, at least 1.2 s apart. Separate processes behind one IP share whatever the limit is.
 
 ### Publishers, the proxy and the direct route
 
@@ -115,7 +115,7 @@ So the project: fetches one paper at a user's request, never in bulk; caches onl
 ## Privacy
 
 - **Locally (stdio, `.mcpb`):** the server runs as the user's own process; the data flows above are all that leave the machine.
-- **Hosted (HTTP):** the server logs only method, path, status, duration and an IP address shortened to /24 (IPv6 /48), holds full IP addresses in memory for rate limiting (dropped one to two hours after the last request), and never logs queries or results. A shortened IP address can still be personal data while full addresses exist elsewhere (in reverse-proxy or cloud logs), so treat the logs as such. The operator is the controller and owes users a privacy notice; [hosting.md](hosting.md#a-privacy-notice-for-your-instance) has a template.
+- **Hosted (HTTP):** the server logs only method, path, status, duration and an IP address shortened to /24 (IPv6 /48), holds full IP addresses in memory for rate limiting (dropped one to two hours after the last request) and the text of recent literature searches (reused for about an hour), and never logs queries or results. A shortened IP address can still be personal data while full addresses exist elsewhere (in reverse-proxy or cloud logs), so treat the logs as such. The operator is the controller and owes users a privacy notice; [hosting.md](hosting.md#a-privacy-notice-for-your-instance) has a template.
 
 ## China (ModelScope)
 
@@ -189,5 +189,5 @@ The `med-research` skill now says where to look for a preprint and what RussiaRx
 - **robots.txt and TDM reservations** aren't checked before fetching a publisher page on the proxy or direct route.
 - **Full-text licences** aren't passed through to results, so CC BY attribution of an open-access text is left to the user.
 - **ChinaRxiv's licence**: whether CC BY 4.0 covers the records and their texts is unclear, and none of the 5 ChinaXiv records read stated a licence.
-- **ClinicalTrials.gov's terms and rate limit**: read the current terms in a browser, and find the official rate limit (maintainer).
+- **ClinicalTrials.gov's rate limit**: find the official figure (maintainer).
 - **Not verified from primary sources:** the PIPL's articles on extraterritorial scope and local representatives, the Cybersecurity Law's log-retention rule (relevant if you operate an endpoint in China), and HIPAA's de-identification standard (45 CFR 164.514). Ask counsel before running a China-facing endpoint or handling clinical queries in a covered entity.
