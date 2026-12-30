@@ -5,7 +5,8 @@
  *   npm run check:live
  *
  * Run weekly by .github/workflows/live.yml, never on a pull request: an upstream's outage must not block a merge. Prints
- * a line per check, ok, CHANGED or UNREACHABLE (see check-live-outcome.ts), and exits 1 unless every one is ok.
+ * a line per check, ok, CHANGED or UNREACHABLE (see check-live-outcome.ts), and exits 1 if any is CHANGED. UNREACHABLE
+ * only warns, on GitHub Actions as an annotation of the run too.
  *
  * The records asked for are long-settled, and a check asserts only what can't change about them (an id, a type, a field
  * that is there), never a count or an order. Each check brings its own cache (one that keeps nothing) and adapter, so
@@ -30,7 +31,7 @@ import {
 import { defaultFetchUrl } from "../src/core/fulltext/fetch-url.js";
 import { SECOND_MS } from "../src/core/time.js";
 import { checkClinicalTrials } from "./check-live-trials.js";
-import { Changed, expect, formatResult, runChecks, type Check } from "./check-live-outcome.js";
+import { Changed, exitCode, expect, formatResult, formatWarning, runChecks, type Check } from "./check-live-outcome.js";
 
 /** No upstream has more than two checks, which run in turn, so the whole run ends within a minute. */
 const CHECK_TIMEOUT_MS = 25 * SECOND_MS;
@@ -175,6 +176,8 @@ const UPSTREAMS: Check[][] = [
 
 const results = await runChecks(UPSTREAMS, CHECK_TIMEOUT_MS);
 for (const result of results) console.log(formatResult(result));
-const status = results.every((r) => r.outcome === "ok") ? 0 : 1;
+if (process.env.GITHUB_ACTIONS === "true") {
+  for (const result of results.filter((r) => r.outcome === "UNREACHABLE")) console.log(formatWarning(result));
+}
 // Exit once stdout is flushed: a request that outlived its check must not keep the process up.
-process.stdout.write("", () => process.exit(status));
+process.stdout.write("", () => process.exit(exitCode(results)));

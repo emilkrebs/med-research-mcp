@@ -4,7 +4,7 @@
  *
  * The two failures call for different work. CHANGED means an upstream answered and the library made something else of
  * the answer than the check expects: a parser or a request to look at. UNREACHABLE means there was no answer to judge
- * (network, timeout, 5xx, 429): run it again later.
+ * (network, timeout, 5xx, 429): run it again later. Only CHANGED fails the run (see exitCode).
  */
 
 import { errors, isMedResearchError, type ResearchApiException } from "../src/core/index.js";
@@ -104,4 +104,17 @@ export async function runChecks(upstreams: readonly (readonly Check[])[], timeou
 
 export function formatResult({ name, outcome, reason }: Result): string {
   return `${outcome.padEnd("UNREACHABLE".length)}  ${name}${reason ? `: ${reason}` : ""}`;
+}
+
+/**
+ * The GitHub Actions command that shows an unreachable upstream as a warning on the run's page, as the run passes all the
+ * same. A `%` starts an escape in a command, so it is escaped itself; {@link classify} has already removed line breaks.
+ */
+export function formatWarning({ name, reason }: Result): string {
+  return `::warning title=Upstream unreachable::${`${name}${reason ? `: ${reason}` : ""}`.replaceAll("%", "%25")}`;
+}
+
+/** 1 when an answer changed, which is for this repository to look at; an outage is the upstream's to end, and only warns. */
+export function exitCode(results: readonly Result[]): 0 | 1 {
+  return results.some((r) => r.outcome === "CHANGED") ? 1 : 0;
 }

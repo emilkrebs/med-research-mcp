@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Changed, classify, expect as expectLive, formatResult, runChecks, type Check } from "../scripts/check-live-outcome.js";
+import { Changed, classify, exitCode, expect as expectLive, formatResult, formatWarning, runChecks, type Check, type Result } from "../scripts/check-live-outcome.js";
 import { errors } from "../src/core/errors.js";
 
 /** The live check's own logic (`npm run check:live`); the upstreams themselves are never asked here. */
@@ -42,6 +42,26 @@ describe("live check: CHANGED or UNREACHABLE", () => {
   it("throws Changed for a failed expectation", () => {
     expect(() => expectLive(false, "no records")).toThrow(Changed);
     expect(() => expectLive([1].length, "no records")).not.toThrow();
+  });
+});
+
+describe("live check: what fails the run", () => {
+  const ok: Result = { name: "a", outcome: "ok" };
+  const unreachable: Result = { name: "b", outcome: "UNREACHABLE", reason: "returned HTTP 500" };
+  const changed: Result = { name: "c", outcome: "CHANGED", reason: "no records" };
+
+  it.each([
+    ["every check is ok", [ok, ok], 0],
+    ["an upstream is unreachable", [ok, unreachable], 0],
+    ["an answer changed", [ok, changed], 1],
+    ["an answer changed while another upstream is unreachable", [changed, unreachable], 1],
+  ])("when %s", (_, results, code) => {
+    expect(exitCode(results)).toBe(code);
+  });
+
+  it("warns of an unreachable upstream in a GitHub Actions command, with % escaped", () => {
+    expect(formatWarning(unreachable)).toBe("::warning title=Upstream unreachable::b: returned HTTP 500");
+    expect(formatWarning({ ...unreachable, reason: "bad %0A::error::x" })).toBe("::warning title=Upstream unreachable::b: bad %250A::error::x");
   });
 });
 

@@ -1,7 +1,8 @@
 # Asks each live upstream database one or two small things through the library,
 # once a week (and on a manual dispatch), to notice when one changes its answers
-# (scripts/check-live.ts). Not on pull requests: an upstream's outage must not
-# block a merge.
+# (scripts/check-live.ts). A changed answer fails the run; an upstream that can't
+# be reached is only a warning on it. Not on pull requests: an upstream's change
+# must not block a merge.
 
 name: Live check
 
