@@ -53,10 +53,10 @@ The `.mcpb` is one esbuild bundle plus two exceptions ([`scripts/build-mcpb.mjs`
 
 ## Live check
 
-The tests are offline, so they can't notice an upstream changing its answers. `npm run check:live` ([`scripts/check-live.ts`](../scripts/check-live.ts)) asks PubMed, Europe PMC, the ChinaRxiv API, Unpaywall and ClinicalTrials.gov one or two small things each through the library: a search and a fetch of long-settled records, a search of ChinaXiv and of RussiaRxiv, an open-access full text by PMCID, an Unpaywall lookup, and a trial search and fetch. It asserts only what can't change (an id, a type, a field that is there), never a count or an order. It prints a line per check and exits 1 unless every one is `ok`:
+The tests are offline, so they can't notice an upstream changing its answers. `npm run check:live` ([`scripts/check-live.ts`](../scripts/check-live.ts)) asks PubMed, Europe PMC, the ChinaRxiv API, Unpaywall and ClinicalTrials.gov one or two small things each through the library: a search and a fetch of long-settled records, a search of ChinaXiv and of RussiaRxiv, an open-access full text by PMCID, an Unpaywall lookup, and a trial search and fetch. It asserts only what can't change (an id, a type, a field that is there), never a count or an order. It prints a line per check, `ok` or one of:
 
-- `CHANGED`: the upstream answered, but not in the expected shape. Look at the reason, then at the adapter or client that reads that answer.
-- `UNREACHABLE`: no answer to judge (network, timeout, 5xx, 429). Run it again later.
+- `CHANGED`: the upstream answered, but not in the expected shape. The run exits 1. Look at the reason, then at the adapter or client that reads that answer.
+- `UNREACHABLE`: no answer to judge (network, timeout, 5xx, 429). This alone doesn't fail the run; on GitHub Actions it is also a warning on the run's page. Run it again later. If the same check warns week after week, the upstream may have retired what it asks for.
 
 The upstreams are asked at the same time, each one in turn, and a run ends within a minute. It reads the same environment variables as the server (`NCBI_EMAIL`, `NCBI_API_KEY`, …); without any, requests carry the project's contact address.
 
